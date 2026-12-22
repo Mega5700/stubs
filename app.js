@@ -71,14 +71,14 @@ const row = (url, a, b) => `<li><a href="${esc(url)}" target="_blank" rel="noope
 
 function show(id) {
   const s = byId[id]; if (!s) { location.replace('#shows'); return; }
-  const i = S.indexOf(s), rest = s.items || [], night = s.pics.filter(x => x.rel === 'n'), around = s.pics.filter(x => x.rel !== 'n');
+  const i = S.indexOf(s), rest = s.items || [], night = s.pics.slice(1).filter(x => x.rel === 'n'), around = s.pics.slice(1).filter(x => x.rel !== 'n');
   const shot = x => { const n = s.pics.indexOf(x), h = Math.min(300, 320 / ratio(x)); return `<button class="shot" data-n="${n}"><img src="${esc(sized(x.img, 500))}" alt="" referrerpolicy="no-referrer" loading="lazy" style="height:${Math.round(h)}px;aspect-ratio:${ratio(x).toFixed(3)}"><span><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}</span></button>`; };
   const q = encodeURIComponent(`${s.act.replace(/"/g, '')} ${s.venue} ${s.nice}`);
   const album = e => { const t = `<span class="lp">${e.img ? `<img src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : ''}<i>${esc(e.name)}</i></span><b>${esc(e.name)}</b><small>${esc(e.year)}${e.key ? ', in Plex' : ''}</small>`; return e.key && PLEX.server ? `<a href="${esc(plexUrl(e.key))}" target="_blank" rel="noopener noreferrer">${t}</a>` : `<div>${t}</div>`; };
   const live = s.have?.find(e => e.key && PLEX.server);
   view.innerHTML = `<article class="show" style="${inks(s)}">
   <div class="top"><button aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
-  <button class="cover shot" data-n="0" aria-label="See the picture larger">${pic({ ...s, have: null }, 1)}</button><p class="credit">${what(s.pics[0]) || KIND[s.pics[0].t]}. ${esc(s.pics[0].title)}. <a href="${esc(s.pics[0].url)}" target="_blank" rel="noopener noreferrer">${esc(s.pics[0].by)}</a></p>
+  <button class="cover shot" data-n="0" aria-label="See the picture larger">${pic({ ...s, have: null }, 1)}</button><p class="credit">${what(s.pics[0]) ? what(s.pics[0]) + '. ' : ''}${esc(s.pics[0].title)}. <a href="${esc(s.pics[0].url)}" target="_blank" rel="noopener noreferrer">${esc(s.pics[0].by)}</a></p>
   <h1>${esc(s.act)}</h1>
   <p class="meta">${long(id)}<br>${esc(s.venue)}, ${esc(s.city)}</p>
   ${s.with ? `<p class="with">With ${esc(s.with)}</p>` : ''}
@@ -86,8 +86,8 @@ function show(id) {
   <p class="hook">${esc(s.hook)}</p>
   ${s.facts ? `<div class="facts">${s.facts.map(([t, u, n]) => `<p>${esc(t)}<br><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(n)}</a></p>`).join('')}</div>` : ''}
   ${s.doubt ? `<h2>Worth checking</h2><p class="note">${esc(s.doubt)}</p>` : ''}
-  <h2>From the night</h2>
-  ${night.length ? `<div class="strip">${night.map(shot).join('')}</div>` : `<p class="gap">I found no picture from this exact night. If you kept the stub, add it below.</p>`}
+  ${night.length || rest.length || s.pics[0].rel !== 'n' ? '<h2>From the night</h2>' : ''}
+  ${night.length ? `<div class="strip">${night.map(shot).join('')}</div>` : s.pics[0].rel === 'n' ? '' : `<p class="gap">I found no picture from this exact night. If you kept the stub, add it below.</p>`}
   ${rest.length ? `<ul class="rows" id="links">${rest.map(x => row(x.url, x.title, `${KIND[x.t]}, ${x.by}`)).join('')}</ul>` : ''}
   ${around.length ? `<h2>Around it</h2><div class="strip">${around.map(shot).join('')}</div>` : ''}
   <p class="small"><a href="https://www.google.com/search?udm=2&q=${q}" target="_blank" rel="noopener noreferrer">Look for more pictures</a></p>
