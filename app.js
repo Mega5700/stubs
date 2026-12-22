@@ -84,6 +84,7 @@ function mark(i) {
   if (i === at || !nights[i]) return; marks[at]?.classList.remove('on'); at = i; marks[i].classList.add('on');
   const s = nights[i], b = $('.years b', line), o = $('output', line), box = $('.years', line).getBoundingClientRect(), r = marks[i].getBoundingClientRect(), x = r.left + r.width / 2 - box.left;
   b.textContent = s.id.slice(0, 4); b.style.left = Math.max(17, Math.min(box.width - 17, x)) + 'px';
+  $('.years', line).querySelectorAll('span').forEach(y => y.style.visibility = Math.abs(parseFloat(y.style.left) + 15 - parseFloat(b.style.left)) < 36 ? 'hidden' : '');
   o.innerHTML = `<b>${esc(s.act)}</b>${short(s.id)}`; o.style.left = Math.max(0, Math.min(box.width - o.offsetWidth, x - o.offsetWidth / 2)) + box.left + 'px';
   line.setAttribute('aria-valuenow', i + 1); line.setAttribute('aria-valuetext', `${s.act}, ${s.nice}`);
 }
