@@ -28,43 +28,80 @@ const pic = (s, eager, extra = '') => `<span class="pic${extra}" data-s="${s.id}
 addEventListener('error', e => {
   const im = e.target, p = im.closest?.('.pic'); if (!p || im.tagName !== 'IMG') return;
   const s = byId[p.dataset.s], n = ++p.dataset.n && +p.dataset.n, x = s.pics[n];
-  if (x) { im.src = sized(x.img, 500); if (!p.classList.contains('sq')) p.style.aspectRatio = ratio(x); const t = p.closest('.card')?.querySelector('.what'); if (t) t.textContent = what(x); }
+  if (x) { im.src = sized(x.img, 500); if (!p.classList.contains('sq')) p.style.aspectRatio = shape(x); const t = p.closest('.card')?.querySelector('.what'); if (t) t.textContent = what(x); }
   else { im.remove(); p.classList.add('bare'); p.insertAdjacentHTML('afterbegin', `<b>${esc(s.act)}</b>`); }
 }, true);
-const card = (s, wide) => { const w = what(s.pics[0]); return `<a class="card${wide ? ' ' + wide : ''}" href="#show-${s.id}">${pic(s)}<p>${wide === 'solo' ? `<em>${esc(s.hook)}</em>` : ''}<strong>${esc(s.act)}</strong>${esc(s.venue)}<span class="what">${w}</span></p></a>`; };
-// Tickets run the full width. Everything else hangs in two columns, each picture at its own shape.
-function hang(l) {
-  let out = '', run = [];
-  const flush = () => { if (run.length === 1) out += card(run[0], ratio(run[0].pics[0]) > 1.2 ? 'full' : 'solo'); else if (run.length) { const c = [[], []], h = [0, 0]; for (const s of run) { const k = h[1] < h[0] ? 1 : 0; c[k].push(card(s)); h[k] += 1 / ratio(s.pics[0]) + .5; } out += `<div class="cols"><div>${c[0].join('')}</div><div>${c[1].join('')}</div></div>`; } run = []; };
-  for (const s of l) if (ratio(s.pics[0]) > 1.75) { flush(); out += card(s, 'full'); } else run.push(s);
-  flush(); return out;
-}
+// The feed: one picture at a time, the full width of the phone and never cropped. The rest is behind a tap.
+const short = id => day(id).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const shape = x => Math.max(ratio(x), .66).toFixed(3);
+const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])};background:${s.pal}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">${s.have ? '<span class="own"></span>' : ''}</span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span>${esc(s.venue)}</span><span class="what">${what(s.pics[0])}</span></span></a>`;
 
 // Next anniversary
 function nextUp() {
   const now = new Date(), t = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return S.map(s => { const d = day(s.id); let n = new Date(t.getFullYear(), d.getMonth(), d.getDate()); if (n < t) n = new Date(t.getFullYear() + 1, d.getMonth(), d.getDate()); return { s, n, days: Math.round((n - t) / 864e5), yrs: n.getFullYear() - d.getFullYear() }; }).sort((a, b) => a.days - b.days || b.yrs - a.yrs)[0];
 }
-const state = { seg: 'all', q: '', y: 0 };
-const SEG = [['all', 'All'], ['90', 'To 1999'], ['00', '2000s'], ['10', '2010s'], ['own', 'In Plex']];
+const state = { own: false, q: '', find: false };
 
 function shows() {
   const u = nextUp(), s = u.s;
-  const when = u.days === 0 ? `${u.yrs} years ago today` : u.days === 1 ? `${u.yrs} years ago tomorrow` : `${u.yrs} years this ${u.n.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
-  view.innerHTML = `<header class="head"><h1>Stubs</h1><p>${S.length} nights<br>${S[0].id.slice(0, 4)} to ${S.at(-1).id.slice(0, 4)}</p></header>
-  <a class="next" style="${inks(s)}" href="#show-${s.id}">${pic(s, 1)}<div><span class="when">${when}</span><b>${esc(s.act)}</b><span>${esc(s.hook)}</span></div></a>
-  <div class="find"><input type="search" placeholder="Band, venue, city, song or year" aria-label="Search shows" value="${esc(state.q)}"></div>
-  <div class="seg" role="group" aria-label="Filter">${SEG.map(([k, n]) => `<button data-k="${k}" aria-pressed="${k === state.seg}">${n}</button>`).join('')}</div><div id="wall"></div>`;
-  const wall = () => {
+  const when = u.days === 0 ? `${u.yrs} years ago today` : u.days === 1 ? `${u.yrs} years ago tomorrow` : `${u.yrs} years on ${u.n.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
+  view.innerHTML = `<div class="find"${state.find ? '' : ' hidden'}><input type="search" placeholder="Band, venue, city, song or year" aria-label="Search shows" value="${esc(state.q)}"><button aria-pressed="${state.own}">In Plex</button></div>
+  <a class="next" href="#show-${s.id}">${pic({ ...s, have: null }, 0, ' sq')}<span><b>${esc(s.act)}</b>${when}</span></a><div id="feed"></div>`;
+  const feed = () => {
     const q = state.q.trim().toLowerCase();
-    const hit = S.filter(x => (state.seg === 'all' || (state.seg === 'own' ? x.have : state.seg === '90' ? x.id < '2000' : x.id.startsWith('20' + state.seg[0]))) && (!q || (x.text ||= [x.id, x.nice, x.act, x.with, x.venue, x.city, ...(x.sets || []).flatMap(z => z[1].map(w => w[0]))].join(' ').toLowerCase()).includes(q)));
-    const years = {}; hit.forEach(x => (years[x.id.slice(0, 4)] ||= []).push(x));
-    $('#wall').innerHTML = Object.entries(years).map(([y, l]) => `<section class="year"><h2>${y}</h2>${hang(l)}</section>`).join('') || `<p class="none">Nothing matches. Try part of a name, a city or a song title.</p>`;
+    const hit = S.filter(x => (!state.own || x.have) && (!q || (x.text ||= [x.id, x.nice, x.act, x.with, x.venue, x.city, ...(x.sets || []).flatMap(z => z[1].map(w => w[0]))].join(' ').toLowerCase()).includes(q)));
+    $('.next').hidden = !!(q || state.own);
+    $('#feed').innerHTML = hit.map(card).join('') || `<p class="none">Nothing matches. Try part of a name, a city or a song title.</p>`;
+    timeline(hit);
   };
-  wall();
-  $('.find input').oninput = e => { state.q = e.target.value; wall(); };
-  $('.seg').onclick = e => { const k = e.target.dataset.k; if (!k) return; state.seg = k; view.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k)); wall(); const top = $('.seg').offsetTop; if (scrollY > $('#wall').offsetTop) scrollTo(0, $('#wall').offsetTop - 60); };
+  feed();
+  $('.find input').oninput = e => { state.q = e.target.value; feed(); };
+  $('.find button').onclick = e => { state.own = !state.own; e.target.setAttribute('aria-pressed', state.own); feed(); };
 }
+$('#seek').onclick = () => {
+  if (!$('.find')) { state.find = true; location.hash = '#shows'; return setTimeout(() => $('.find input')?.focus(), 60); }
+  state.find = !state.find; $('.find').hidden = !state.find; $('#seek').setAttribute('aria-expanded', state.find); scrollTo(0, 0);
+  if (state.find) $('.find input').focus(); else if (state.q || state.own) { state.q = ''; state.own = false; shows(); }
+};
+
+// The timeline: one mark a night, in the color of its picture, with a gap between years. Drag it to move through the feed.
+const line = $('#line'); let nights = [], marks = [], at = -1, held = false;
+function timeline(l) {
+  nights = l; at = -1; line.hidden = l.length < 2; if (line.hidden) return;
+  const yr = {}; l.forEach(s => (yr[s.id.slice(0, 4)] ||= []).push(s));
+  line.innerHTML = `<div class="marks">${Object.entries(yr).map(([y, x]) => `<div style="flex:${x.length}" data-y="${y}">${x.map(s => `<i style="--c:${s.pal}"></i>`).join('')}</div>`).join('')}</div><div class="years"></div><output></output>`;
+  marks = [...line.querySelectorAll('i')]; line.setAttribute('aria-valuemin', 1); line.setAttribute('aria-valuemax', l.length);
+  // Name as many years as fit without touching
+  const box = $('.years', line), x0 = box.getBoundingClientRect().left, w = box.clientWidth; let free = 0;
+  const g = [...line.querySelectorAll('[data-y]')].map(d => [d.dataset.y, d.getBoundingClientRect().left - x0]);
+  const end = Math.min(g.at(-1)[1], w - 30);
+  g.forEach(([y, x], i) => { const lastOne = i === g.length - 1; if (lastOne) x = end; if (x >= free && (lastOne || x + 40 <= end)) { box.insertAdjacentHTML('beforeend', `<span style="left:${x}px">${y}</span>`); free = x + 40; } });
+  box.insertAdjacentHTML('beforeend', '<b></b>');
+  follow();
+}
+function mark(i) {
+  if (i === at || !nights[i]) return; marks[at]?.classList.remove('on'); at = i; marks[i].classList.add('on');
+  const s = nights[i], b = $('.years b', line), o = $('output', line), box = $('.years', line).getBoundingClientRect(), r = marks[i].getBoundingClientRect(), x = r.left + r.width / 2 - box.left;
+  b.textContent = s.id.slice(0, 4); b.style.left = Math.max(17, Math.min(box.width - 17, x)) + 'px';
+  o.innerHTML = `<b>${esc(s.act)}</b>${short(s.id)}`; o.style.left = Math.max(0, Math.min(box.width - o.offsetWidth, x - o.offsetWidth / 2)) + box.left + 'px';
+  line.setAttribute('aria-valuenow', i + 1); line.setAttribute('aria-valuetext', `${s.act}, ${s.nice}`);
+}
+// The night nearest the middle of the screen is the one marked
+function follow() {
+  if (held || line.hidden || !nights.length || !$('#feed')) return;
+  const c = $('#feed').children, mid = innerHeight * .42; let a = 0, b = nights.length - 1;
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) a = b;
+  while (a < b) { const m = (a + b) >> 1; c[m].getBoundingClientRect().bottom < mid ? a = m + 1 : b = m; }
+  mark(a);
+}
+const jump = i => { mark(i); const c = $('#c-' + nights[i].id), r = c.firstChild.getBoundingClientRect(), room = innerHeight - line.offsetHeight; scrollTo(0, scrollY + r.top - Math.max(0, (room - r.height - 60) / 2)); };
+const drag = e => { let best = 0, d = 1e9; marks.forEach((m, i) => { const r = m.getBoundingClientRect(), k = Math.abs(r.left + r.width / 2 - e.clientX); if (k < d) { d = k; best = i; } }); if (best !== at || e.type === 'pointerdown') jump(best); };
+line.onpointerdown = e => { held = true; line.setPointerCapture(e.pointerId); line.classList.add('held'); drag(e); };
+line.onpointermove = e => { if (held) drag(e); };
+line.onpointerup = line.onpointercancel = () => { held = false; line.classList.remove('held'); };
+line.onkeydown = e => { const n = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 0, End: nights.length - 1 }[e.key]; if (n === undefined) return; e.preventDefault(); if (nights[n]) jump(n); };
+addEventListener('resize', () => { if ($('#feed')) timeline(nights); });
 
 const plexUrl = k => `https://app.plex.tv/desktop/#!/server/${PLEX.server}/details?key=${encodeURIComponent('/library/metadata/' + k)}`;
 const row = (url, a, b) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(a)}</b><small>${esc(b)}</small></span>${OUT}</a></li>`;
@@ -139,7 +176,7 @@ function places() {
   const m = {}; S.forEach(s => (m[s.venue === 'The Fillmore Auditorium' ? 'Fillmore Auditorium' : s.venue] ||= []).push(s));
   const l = Object.entries(m).sort((a, b) => b[1].length - a[1].length || (a[1][0].id < b[1][0].id ? -1 : 1));
   const big = l.filter(x => x[1].length > 1), cities = {}; l.filter(x => x[1].length === 1).forEach(([v, [s]]) => (cities[s.city] ||= []).push(s));
-  view.innerHTML = `<header class="head"><h1>Places</h1><p>${l.length} venues<br>${new Set(S.map(s => s.city)).size} towns</p></header>${big.map(([v, x]) => `<section class="place"><h2>${esc(v)}</h2><p>${esc(x[0].city)}. ${names[x.length] || x.length} nights, ${x[0].id.slice(0, 4)} to ${x.at(-1).id.slice(0, 4)}.</p>${thumbs(x)}</section>`).join('')}
+  view.innerHTML = `<p class="lead">${l.length} venues in ${new Set(S.map(s => s.city)).size} towns</p>${big.map(([v, x]) => `<section class="place"><h2>${esc(v)}</h2><p>${esc(x[0].city)}. ${names[x.length] || x.length} nights, ${x[0].id.slice(0, 4)} to ${x.at(-1).id.slice(0, 4)}.</p>${thumbs(x)}</section>`).join('')}
   ${Object.entries(cities).map(([c, x]) => `<section class="place"><h2>${esc(c)}</h2><p>${x.map(s => esc(s.venue)).join(', ')}</p>${thumbs(x)}</section>`).join('')}`;
 }
 function tallies() {
@@ -149,8 +186,7 @@ function tallies() {
   const top = Object.entries(acts).filter(x => x[1].length > 1 && x[0] !== 'RockyGrass' && !/Benjamin|Glaser/.test(x[0])).sort((a, b) => b[1].length - a[1].length || (a[1][0].id < b[1][0].id ? -1 : 1));
   const songs = Object.entries(heard).filter(x => x[1].length > 2).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   const yrs = Array.from({ length: 32 }, (_, i) => 1987 + i), n = yrs.map(y => S.filter(s => s.id.startsWith(y))), max = Math.max(...n.map(x => x.length)), peak = yrs.filter((_, i) => n[i].length === max);
-  view.innerHTML = `<header class="head"><h1>Tallies</h1></header>
-  <section class="sec"><h2>${peak.join(' and ')} ${peak.length > 1 ? 'were the big years' : 'was the big year'}</h2><p>${names[max] || max} shows${peak.length > 1 ? ' each' : ''}. One block is one night, in the color of its picture.</p><div class="chart" role="img" aria-label="Shows per year. ${n.map((x, i) => x.length ? yrs[i] + ': ' + x.length : '').filter(Boolean).join(', ')}">${n.map(x => `<div>${x.map(s => `<i style="background:${s.pal || 'var(--accent)'}"></i>`).join('')}</div>`).join('')}</div><div class="axis"><span>1987</span><span>1997</span><span>2007</span><span>2018</span></div></section>
+  view.innerHTML = `<section class="sec"><h2>${peak.join(' and ')} ${peak.length > 1 ? 'were the big years' : 'was the big year'}</h2><p>${names[max] || max} shows${peak.length > 1 ? ' each' : ''}. One block is one night, in the color of its picture.</p><div class="chart" role="img" aria-label="Shows per year. ${n.map((x, i) => x.length ? yrs[i] + ': ' + x.length : '').filter(Boolean).join(', ')}">${n.map(x => `<div>${x.map(s => `<i style="background:${s.pal || 'var(--accent)'}"></i>`).join('')}</div>`).join('')}</div><div class="axis"><span>1987</span><span>1997</span><span>2007</span><span>2018</span></div></section>
   <section class="sec"><h2>Seen more than once</h2>${top.map(([a, l]) => `<div class="band"><b>${l.length}</b><div><p>${esc(a)}</p><div>${l.map(s => `<a href="#show-${s.id}" aria-label="${s.nice}">${pic({ ...s, have: null }, 0, ' sq')}</a>`).join('')}</div></div></div>`).join('')}</section>
   <section class="sec"><h2>Songs you've heard most</h2><p>From the ${S.filter(s => s.sets).length} shows with a setlist.</p><ol class="songs">${songs.map(([t, l]) => `<li><span>${esc(t)} <small>${esc(byId[l[0]].act)}</small></span><b>${l.length}</b></li>`).join('')}</ol></section>
   <section class="sec"><h2>Your photos and notes</h2><p>They are kept on this phone only. Save a copy now and then.</p><button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p></section>`;
@@ -159,18 +195,33 @@ function tallies() {
   $('#in').onchange = async e => { try { const all = JSON.parse(await e.target.files[0].text()); let k = 0; for (const [id, v] of Object.entries(all)) if (byId[id] && v && Array.isArray(v.pics)) { const cur = await load(id) || { note: '', pics: [] }; const note = !cur.note || cur.note === v.note ? String(v.note || '') : v.note ? cur.note + '\n' + v.note : cur.note; await save(id, { note, pics: [...new Set([...cur.pics, ...v.pics.filter(p => /^data:image\/jpeg;base64,/.test(p))])] }); k++; } say(`Added notes and photos to ${k} shows.`); } catch (x) { say(`That file couldn't be read. ${x.message}`); } };
 }
 
-let cameFrom = '', last = '';
-const pos = {};
+let cameFrom = '', last = '', opened = '', y0 = 0;
+const pos = {}, bar = $('#tabs');
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 function go() {
-  const h = location.hash || '#shows', m = h.match(/^#show-(.+)/);
-  if (m && !/^#show-/.test(last)) cameFrom = last || '#shows';
-  document.body.classList.toggle('open', !!m);
+  const h = location.hash || '#shows', m = h.match(/^#show-(.+)/), was = last.match(/^#show-(.+)/);
+  if (m && !was) { cameFrom = last || '#shows'; opened = m[1]; }
   const tab = h === '#places' ? 'places' : h === '#tallies' ? 'tallies' : 'shows';
-  document.querySelectorAll('#tabs a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  m ? show(m[1]) : tab === 'places' ? places() : tab === 'tallies' ? tallies() : shows();
-  scrollTo(0, m ? 0 : pos[h] || 0); last = h;
+  const draw = () => {
+    last = ''; document.body.classList.toggle('open', !!m); bar.classList.remove('away'); line.hidden = true;
+    document.querySelectorAll('#tabs a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    m ? show(m[1]) : tab === 'places' ? places() : tab === 'tallies' ? tallies() : shows();
+    scrollTo(0, m ? 0 : pos[h] || 0); last = h; y0 = scrollY;
+    // Paging to another night and then going back lands on that night
+    if (!m && tab === 'shows') { const i = was && was[1] !== opened ? nights.findIndex(s => s.id === was[1]) : -1; i < 0 ? follow() : jump(i); }
+  };
+  // The picture grows from the feed into its page, and back
+  const from = m && !was && $(`#c-${CSS.escape(m[1])} .pic`), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || calm || !(from || (was && tab === 'shows' && !m))) return draw();
+  const old = from || $('.cover .pic'); if (old) old.style.viewTransitionName = 'pic';
+  const t = document.startViewTransition(() => { if (old) old.style.viewTransitionName = ''; draw(); const now = m ? $('.cover .pic') : $(`#c-${CSS.escape(was[1])} .pic`); if (now) now.style.viewTransitionName = 'pic'; t0 = now; });
+  let t0; t.finished.finally(() => { if (t0) t0.style.viewTransitionName = ''; });
 }
-addEventListener('scroll', () => { if (last && !last.startsWith('#show-') && last === (location.hash || '#shows')) pos[last] = scrollY; }, { passive: true });
+addEventListener('scroll', () => {
+  if (!last || last.startsWith('#show-') || last !== (location.hash || '#shows')) return;
+  pos[last] = scrollY;
+  if (Math.abs(scrollY - y0) > 6) { bar.classList.toggle('away', scrollY > y0 && scrollY > 60 && !held); y0 = scrollY; }
+  if (last === '#shows') follow();
+}, { passive: true });
 addEventListener('hashchange', go); go();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && /github\.io$/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
