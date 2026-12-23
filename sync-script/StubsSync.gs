@@ -3,18 +3,19 @@
  * so Safari and the Home Screen app show the same thing.
  *
  * Google limits it to files it made itself. It can't see anything else in your Drive.
- * Only a copy of the app that holds your private code gets in. The code is made on your phone,
- * and only a fingerprint of it is stored here.
+ * Only a copy of the app that holds your private code gets in. The first copy with photos makes the code.
+ * For one hour after that, any other copy you open picks the code up by itself. Then the door closes,
+ * and only a fingerprint of the code is kept here.
  */
 
 /** Run this once from the editor. It asks for permission, makes the folder, and lets one app register its code during the next day. */
 function setup() {
   folder();
   PropertiesService.getScriptProperties().setProperty('OPEN_UNTIL', String(Date.now() + 864e5));
-  console.log('Ready. Turn on sync in the app within a day.');
+  console.log('Ready. Open the app in Safari, then from the Home Screen.');
 }
 
-/** If the code is ever lost, run this, then turn on sync again. The files stay. */
+/** If the code is ever lost, run this, then open the app where your photos are. The files stay. */
 function forgetCode() {
   PropertiesService.getScriptProperties().deleteProperty('CODE');
   setup();
@@ -32,6 +33,7 @@ const SHOW = /^\d{4}-\d\d-\d\d[\w-]{0,8}$/, PIC = /^[0-9a-f]{40}$/;
 
 function handle(q) {
   const props = PropertiesService.getScriptProperties();
+  if (q.op === 'pair') return props.getProperty('CODE') ? { code: CacheService.getScriptCache().get('PAIR') || '' } : { open: Date.now() < Number(props.getProperty('OPEN_UNTIL') || 0) };
   enter(props, q);
   if (q.op === 'start' || q.op === 'list') {
     const all = props.getProperties(), shows = {};
@@ -85,6 +87,7 @@ function enter(props, q) {
     if (props.getProperty('CODE')) throw plain('Sync is already on in another copy of the app. Copy the code from there.');
     if (Date.now() > Number(props.getProperty('OPEN_UNTIL') || 0)) throw plain('Sync is closed to new codes. Run setup in the script first.');
     props.setProperty('CODE', mark);
+    CacheService.getScriptCache().put('PAIR', q.code, 3600);
   });
 }
 
