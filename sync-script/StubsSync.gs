@@ -21,6 +21,12 @@ function forgetCode() {
   setup();
 }
 
+/** The page behind the one-time permission link. Once a copy of the app is connected it does nothing. */
+function doGet() {
+  if (!PropertiesService.getScriptProperties().getProperty('CODE')) setup();
+  return HtmlService.createHtmlOutput('<p style="font:600 24px/1.4 system-ui;padding:24px">Done. You can close this and go back to Claude.</p>').setTitle('Stubs Sync').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
 function doPost(e) {
   let out;
   try { out = handle(JSON.parse(e.postData.contents)); }
