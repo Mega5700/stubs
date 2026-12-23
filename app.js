@@ -13,12 +13,23 @@ const inks = s => { if (!s.pal) return ''; const bg = s.pal, fg = contrast(bg, '
 
 // Songs heard, counted once per show
 const heard = {};
+function hear() { for (const k in heard) delete heard[k];
 for (const s of S) for (const n of new Set((s.sets || []).filter(x => x[0] !== 'Sound check').flatMap(x => x[1].map(y => songKey(y[0])))))
-  if (!/^(Drums|Space|Jam)$/.test(n)) (heard[n] ||= []).push(s.id);
+  if (!/^(Drums|Space|Jam)$/.test(n)) (heard[n] ||= []).push(s.id); }
+hear();
 function songKey(n) { return n.replace(/ \((drone|UK Surf)\)$/, ''); }
 
-const KIND = { poster: 'Poster', ticket: 'Ticket', photo: 'Photo', tape: 'Recording', release: 'Release', video: 'Video', review: 'Review', listing: 'Reference', album: 'Album', shirt: 'Tour shirt', pass: 'Pass', program: 'Tour program', picks: 'Guitar picks' };
-const REL = { t: { poster: 'Poster from the same tour', ticket: 'Ticket from the same tour' }, p: { photo: 'Photo of the venue', poster: 'Flyer from the venue' }, b: { photo: 'Photo of the band, another year', poster: 'Poster from another year', release: 'Their live album' }, f: { photo: 'Same festival, another year' }, a: { album: 'Album from then' } };
+const KIND = { poster: 'Poster', ticket: 'Ticket', photo: 'Photo', tape: 'Recording', audio: 'Recording', release: 'Release', video: 'Video', review: 'Review', listing: 'Reference', album: 'Album', shirt: 'Tour shirt', pass: 'Pass', program: 'Tour program', picks: 'Guitar picks' };
+const REL = { t: { poster: 'Poster from the same tour', ticket: 'Ticket from the same tour' }, p: { photo: 'Photo of the venue', poster: 'Flyer from the venue' }, b: { photo: 'Photo of the band', poster: 'Poster from another year', release: 'Their live album' }, f: { photo: 'Same festival, another year' }, a: { album: 'Album from then' } };
+// How much each night holds, in a fixed order so cards compare down the feed
+const GLYPH = { pictures: '<path d="M4 5h16v14H4zM4.500 17l5-5.500 4 4 2.500-2.500 4 4"/>', videos: '<path d="M4 5h16v14H4zM10 9v6l5-3z"/>', recordings: '<path d="M3 6h18v12H3zM9 12a1.700 1.700 0 1 1-3.400 0 1.700 1.700 0 0 1 3.400 0zM18.400 12a1.700 1.700 0 1 1-3.400 0 1.700 1.700 0 0 1 3.400 0z"/>', songs: '<path d="M4 6h16M4 12h16M4 18h9"/>' };
+function count(s) {
+  const all = [...s.pics, ...(s.items || [])], n = f => new Set(all.filter(f).map(x => x.t === 'photo' || x.img && !/video|tape|audio/.test(x.t) ? x.img || x.url : x.url)).size;
+  const pictures = s.pics.filter(x => !x.mine && !/video|audio/.test(x.t)).length + (s.mineN || 0), videos = n(x => x.t === 'video'), recordings = n(x => /tape|audio/.test(x.t)) + (s.have || []).length, songs = (s.sets || []).filter(x => x[0] !== 'Sound check').reduce((a, x) => a + x[1].length, 0);
+  return { pictures, videos, recordings, songs };
+}
+const total = s => { const c = count(s); return c.pictures + c.videos + c.recordings + (c.songs ? 1 : 0); };
+const holds = s => { const c = count(s), l = Object.entries(c); return `<span class="holds" role="img" aria-label="${l.filter(x => x[1]).map(([k, n]) => `${n} ${n === 1 ? k.slice(0, -1) : k}`).join(', ')}">${l.map(([k, n]) => `<span${n ? '' : ' class="no"'}><svg viewBox="0 0 24 24" aria-hidden="true">${GLYPH[k]}</svg>${n || ''}</span>`).join('')}</span>`; };
 const what = x => x.rel === 'n' ? '' : REL[x.rel]?.[x.t] || KIND[x.t];
 // Pictures live on other people's sites. Ask eBay for the size needed, and leave the rest alone.
 const sized = (u, w) => u.replace(/(i\.ebayimg\.com\/.*\/s-l)\d+\./, `$1${w > 600 ? 1600 : 500}.`);
@@ -52,7 +63,7 @@ addEventListener('error', e => {
 // The feed: one card a night. The picture is never cropped and the rest is behind a tap.
 const short = id => day(id).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const shape = x => Math.max(ratio(x), .66).toFixed(3);
-const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}" style="${inks(s)}"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span>${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span></span></a>`;
+const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}" style="${inks(s)}"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span class="venue">${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span>${holds(s)}</span></a>`;
 
 // Next anniversary
 function nextUp() {
@@ -99,7 +110,7 @@ const line = $('#line'); let nights = [], marks = [], at = -1, held = false;
 function timeline(l) {
   nights = l; at = -1; line.hidden = l.length < 2; if (line.hidden) return;
   const yr = {}; l.forEach(s => (yr[s.id.slice(0, 4)] ||= []).push(s));
-  line.innerHTML = `<div class="marks">${Array.from({ length: l.at(-1).id.slice(0, 4) - l[0].id.slice(0, 4) + 1 }, (_, i) => +l[0].id.slice(0, 4) + i).map(y => yr[y] ? `<div style="flex:${yr[y].length}" data-y="${y}">${yr[y].map(s => `<i style="--c:${s.pal}"></i>`).join('')}</div>` : '<u></u>').join('')}</div><div class="years"></div><output></output>`;
+  line.innerHTML = `<div class="marks">${Array.from({ length: l.at(-1).id.slice(0, 4) - l[0].id.slice(0, 4) + 1 }, (_, i) => +l[0].id.slice(0, 4) + i).map(y => yr[y] ? `<div style="flex:${yr[y].length}" data-y="${y}">${yr[y].map(s => `<i style="--c:${s.pal};--h:${Math.min(28, 7 + total(s) * 2.300).toFixed(0)}px"></i>`).join('')}</div>` : '<u></u>').join('')}</div><div class="years"></div><output></output>`;
   marks = [...line.querySelectorAll('i')]; line.setAttribute('aria-valuemin', 1); line.setAttribute('aria-valuemax', l.length);
   // Name as many years as fit without touching
   const box = $('.years', line), x0 = box.getBoundingClientRect().left, w = box.clientWidth; let free = 0;
@@ -151,7 +162,7 @@ function show(id) {
   <p class="meta">${long(id)}<br>${esc(s.venue)}, ${esc(s.city)}</p>
   ${s.with ? `<p class="with">With ${esc(s.with)}</p>` : ''}
   ${s.have ? (live ? `<a class="btn" href="${esc(plexUrl(live.key))}" target="_blank" rel="noopener noreferrer"><span class="tri"></span>Play this night in Plex</a>` : `<a class="btn" href="https://listen.plex.tv/open-app"><span class="tri"></span>Open Plexamp</a>`) + `<p class="small">You own this night. It is filed as ${s.have.map(e => esc(e.path)).join(' and as ')}.</p>` : ''}
-  <p class="hook">${esc(s.hook)}</p>
+  ${s.hook ? `<p class="hook">${esc(s.hook)}</p>` : ''}
   ${s.facts ? `<div class="facts">${s.facts.map(([t, u, n]) => `<p>${esc(t)}<br><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(n)}</a></p>`).join('')}</div>` : ''}
   ${s.doubt ? `<h2>Worth checking</h2><p class="note">${esc(s.doubt)}</p>` : ''}
   ${night.length || rest.length || s.pics[0].rel !== 'n' ? '<h2>From the night</h2>' : ''}
@@ -164,20 +175,20 @@ function show(id) {
   <input type="file" id="pic" accept="image/*" multiple><label class="btn line" for="pic">Add your stub, shirt or photos</label>
   <div class="mine"></div>
   ${s.sets ? `<h2>Setlist</h2><div class="set">${s.sets.map(([n, l]) => `<h3>${esc(n)}</h3><p>${l.map(([t, seg], k) => { const c = (heard[songKey(t)] || []).length; return esc(t) + (c > 1 ? `<sup>${c}</sup>` : '') + (k < l.length - 1 ? `&nbsp;<i>${seg ? '&rarr;' : '/'}</i> ` : ''); }).join('')}</p>`).join('')}</div>
-  <p class="small">A small number is how many of your shows had that song. Setlist from <a href="${esc(s.setsrc[1])}" target="_blank" rel="noopener noreferrer">${esc(s.setsrc[0])}</a>.</p>` : `<h2>Setlist</h2><p>I couldn't find one. <a href="https://www.setlist.fm/search?query=${q}" target="_blank" rel="noopener noreferrer">Look on setlist.fm</a></p>`}
+  <p class="small">A small number is how many of your shows had that song. ${s.setsrc ? `Setlist from <a href="${esc(s.setsrc[1])}" target="_blank" rel="noopener noreferrer">${esc(s.setsrc[0])}</a>.` : ''}</p>` : `<h2>Setlist</h2><p>${s.noset ? `${esc(s.noset.split(' | ')[0])} <a href="${esc(s.noset.split(' | ')[2])}" target="_blank" rel="noopener noreferrer">${esc(s.noset.split(' | ')[1])}</a>` : 'I looked and found no setlist from this night.'}</p>`}
   ${s.own || s.near ? `<h2>On your shelf</h2>${s.near ? `<p style="padding-bottom:12px">${esc(s.near)}</p>` : ''}${s.own ? `<div class="lps">${s.own.map(album).join('')}</div>` : ''}` : ''}
   <div class="pair">${S[i - 1] ? `<a href="#show-${S[i - 1].id}">${pic(S[i - 1], 0, ' sq')}Before: ${esc(S[i - 1].nice)}</a>` : '<span></span>'}${S[i + 1] ? `<a href="#show-${S[i + 1].id}">${pic(S[i + 1], 0, ' sq')}After: ${esc(S[i + 1].nice)}</a>` : '<span></span>'}</div>
-  </article>`;
+  ${chatBox()}</article>`;
   $('.top button').onclick = () => { if (cameFrom) location.hash = cameFrom; else location.hash = '#shows'; };
   view.querySelectorAll('.strip img').forEach(im => { im.onerror = () => im.closest('.shot').remove(); });
   view.querySelectorAll('.shot').forEach(b => b.onclick = () => look(s, +(b.querySelector('.pic')?.dataset.n ?? b.dataset.n)));
-  mine(id);
+  mine(id); chat(id);
 }
 
 // One picture, full screen. Tap it to zoom, drag to move around, arrows for the next one.
 function look(s, n) {
   const d = document.createElement('dialog'); d.className = 'look'; document.body.append(d);
-  const draw = () => { const x = s.pics[n]; d.innerHTML = `<div class="pan"><img src="${esc(sized(x.img, 1600))}" alt="${esc(x.title)}" referrerpolicy="no-referrer"></div><div class="bar"><p><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.t === 'video' ? 'Watch at' : x.t === 'tape' ? 'Listen at' : 'See it at'} ${esc(x.by)}</a>` : ''}</p><div>${s.pics.length > 1 ? '<button data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-go="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>' : ''}<button data-go="0" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`; };
+  const draw = () => { const x = s.pics[n]; d.innerHTML = `<div class="pan"><img src="${esc(sized(x.img, 1600))}" alt="${esc(x.title)}" referrerpolicy="no-referrer"></div><div class="bar"><p><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.t === 'video' ? 'Watch at' : /tape|audio/.test(x.t) ? 'Listen at' : 'See it at'} ${esc(x.by)}</a>` : ''}</p><div>${s.pics.length > 1 ? '<button data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-go="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>' : ''}<button data-go="0" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`; };
   draw(); d.showModal();
   d.onclick = e => { const b = e.target.closest('[data-go]'); if (b) { if (b.dataset.go === '0') return d.close(); n = (n + +b.dataset.go + s.pics.length) % s.pics.length; return draw(); }
     if (e.target.tagName === 'IMG') { const p = e.target.parentNode, r = e.target.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height; if (p.classList.toggle('big')) { p.scrollLeft = p.scrollWidth * fx - p.clientWidth / 2; p.scrollTop = p.scrollHeight * fy - p.clientHeight / 2; } } };
@@ -190,9 +201,12 @@ const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, n
 const load = id => tx('readonly', s => s.get(id)), save = (id, v) => tx('readwrite', s => s.put(v, id));
 async function shrink(file) { const u = URL.createObjectURL(file); try { const im = new Image(); im.src = u; await im.decode(); const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .84); } finally { URL.revokeObjectURL(u); } }
 // One of your own pictures can stand in for the found one everywhere. Its number, size and color are kept with it.
-S.forEach(s => s.pal0 = s.pal);
+// Changes made in the chat are kept as a list and laid over the page as it was built, so any of them can be undone.
+const built = Object.fromEntries(S.map(s => [s.id, JSON.stringify(s)]));
 function lead(id, v) {
-  const s = byId[id], m = v?.main, img = m && v.pics[m.i]; s.pics = s.pics.filter(x => !x.mine); s.pal = s.pal0;
+  const s = byId[id], m = v?.main, img = m && v.pics[m.i]; for (const k in s) delete s[k]; Object.assign(s, JSON.parse(built[id]));
+  for (const e of (v?.edits || []).flatMap(x => x.changes)) try { change(s, e); } catch {}
+  s.mineN = v?.pics?.length || 0;
   if (img) { s.pics.unshift({ mine: true, rel: 'n', t: 'photo', title: 'Your own picture', by: '', url: '', img, w: m.w, h: m.h }); s.pal = m.pal; }
 }
 async function measure(src) {
@@ -209,6 +223,7 @@ async function measure(src) {
 async function leads() {
   const d = await db();
   await new Promise((ok, no) => { const r = d.transaction('mine').objectStore('mine').openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (byId[c.key]) lead(c.key, c.value); c.continue(); }; r.onerror = () => no(r.error); });
+  hear();
 }
 async function mine(id) {
   const box = $('.mine'), ta = $('textarea'), pic = $('#pic'), oops = e => { box.innerHTML = `<p style="grid-column:1/-1">That didn't save on this device. ${esc(e && e.message || '')}</p>`; };
@@ -219,7 +234,7 @@ async function mine(id) {
   ta.value = v.note; draw(); let t;
   ta.oninput = () => { v.note = ta.value; clearTimeout(t); t = setTimeout(() => save(id, v).catch(oops), 300); };
   ta.onblur = () => save(id, v).catch(oops);
-  pic.onchange = async () => { try { for (const f of [...pic.files]) v.pics.push(await shrink(f)); await save(id, v); draw(); } catch (e) { oops(e); } pic.value = ''; };
+  pic.onchange = async () => { try { for (const f of [...pic.files]) v.pics.push(await shrink(f)); await save(id, v); lead(id, v); draw(); } catch (e) { oops(e); } pic.value = ''; };
   box.onclick = async e => { 
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.lead) {
@@ -231,6 +246,89 @@ async function mine(id) {
       const i = +b.dataset.i, was = v.main?.i; v.pics.splice(i, 1); if (was === i) delete v.main; else if (was > i) v.main.i--;
       await save(id, v).catch(oops); lead(id, v); if (was === i) { const y = scrollY; show(id); square(view); scrollTo(0, y); } else draw();
     } else { b.dataset.sure = 1; b.textContent = 'Remove?'; b.style.cssText = 'width:auto;padding:0 12px;font-size:15px'; } };
+}
+
+// ---- The chat on each page. It talks to a small script in Josh's own Google account, which holds the Claude key and hands back a list of changes.
+const web = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
+const txt = (x, n = 400) => String(x ?? '').trim().slice(0, n);
+const FIELD = { act: 'band', with: 'support', venue: 'venue', city: 'city', hook: 'headline line', doubt: '"Worth checking" note' };
+// Makes one change to a show and says what it did. Throws if the change can't be made.
+function change(s, e) {
+  const need = x => { if (!x) throw Error('Missing details'); return x; };
+  switch (e.op) {
+    case 'set_field': { need(FIELD[e.field]); const v = txt(e.value); if (!v && /act|venue|city/.test(e.field)) need(0); v ? s[e.field] = v : delete s[e.field]; return `${v ? 'Changed' : 'Removed'} the ${FIELD[e.field]}`; }
+    case 'add_fact': (s.facts ||= []).push([need(txt(e.text, 700)), need(web(e.url)), need(txt(e.by, 80))]); return 'Added a fact';
+    case 'remove_fact': { const i = (s.facts || []).findIndex(f => f[0] === e.text); if (i < 0) need(0); s.facts.splice(i, 1); if (!s.facts.length) delete s.facts; return 'Removed a fact'; }
+    case 'set_setlist': { const l = (e.sets || []).map(x => [txt(x.name, 60) || 'Set', (x.songs || []).map(y => y.segue ? [txt(y.title, 120), 1] : [txt(y.title, 120)]).filter(y => y[0])]).filter(x => x[1].length); need(l.length); s.sets = l; delete s.noset; web(e.url) ? s.setsrc = [txt(e.by, 80) || new URL(e.url).hostname, web(e.url)] : delete s.setsrc; return `Set the setlist, ${l.reduce((a, x) => a + x[1].length, 0)} songs`; }
+    case 'remove_setlist': delete s.sets; delete s.setsrc; return 'Removed the setlist';
+    case 'add_link': (s.items ||= []).push({ t: need(KIND[e.kind] && e.kind), title: need(txt(e.title, 160)), by: txt(e.by, 80), url: need(web(e.url)) }); return `Added a link: ${txt(e.title, 160)}`;
+    case 'remove_link': { const i = (s.items || []).findIndex(x => x.url === e.url); if (i < 0) need(0); s.items.splice(i, 1); if (!s.items.length) delete s.items; return 'Removed a link'; }
+    case 'add_picture': { const x = { t: need(KIND[e.kind] && e.kind), rel: /^[ntpbfa]$/.test(e.when) ? e.when : 'b', title: need(txt(e.title, 240)), by: txt(e.by, 80), url: web(e.url), img: need(web(e.img)), ...(e.w && { w: +e.w, h: +e.h }) }; if (s.pics.some(p => p.img === x.img)) need(0); e.main ? s.pics.unshift(x) : s.pics.push(x); return `Added a picture: ${x.title}`; }
+    case 'remove_picture': { const i = s.pics.findIndex(x => x.img === e.img); if (i < 0 || s.pics.length < 2) throw Error('Each page keeps at least one picture'); s.pics.splice(i, 1); return 'Removed a picture'; }
+    case 'main_picture': { const i = s.pics.findIndex(x => x.img === e.img); if (i < 0) need(0); s.pics.unshift(...s.pics.splice(i, 1)); return 'Changed the main picture'; }
+    case 'set_color': { let c = need(/^#[0-9a-f]{6}$/i.test(e.color) && e.color); const dark = contrast(c, '#ffffff') >= contrast(c, '#111213'); while (Math.max(contrast(c, '#111213'), contrast(c, '#ffffff')) < 7.2) c = '#' + [1, 3, 5].map(i => { const v = parseInt(c.slice(i, i + 2), 16); return Math.round(dark ? v * .95 : v + (255 - v) * .06 + .5).toString(16).padStart(2, '0'); }).join(''); s.pal = c; return 'Changed the color'; }
+    case 'add_note': need(txt(e.text, 2000)); return 'Added to your notes';
+  }
+  throw Error('Unknown change');
+}
+const link = { get url() { return localStorage.getItem('stubs-link') || ''; }, get pass() { return localStorage.getItem('stubs-pass') || ''; } };
+const talks = {}; let busy = '';
+const chatBox = () => `<form class="chat"><div class="log" role="log" hidden></div><div class="ask"><textarea rows="1" aria-label="Ask for a change to this page" placeholder="Ask for a change"></textarea><button aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></form>`;
+function brief(s) {
+  return { date: s.id, act: s.act, with: s.with, venue: s.venue, city: s.city, hook: s.hook, doubt: s.doubt, facts: (s.facts || []).map(([text, url, by]) => ({ text, url, by })), setlist: (s.sets || []).map(([name, l]) => ({ name, songs: l.map(([title, segue]) => segue ? { title, segue: true } : { title }) })), setlist_source: s.setsrc?.[1],
+    links: (s.items || []).map(({ t, title, by, url }) => ({ kind: t, title, by, url })), pictures: s.pics.filter(x => !x.mine).map(({ t, rel, title, by, url, img }) => ({ kind: t, when: rel, title, by, url, img })), color: s.pal };
+}
+const loads = src => new Promise((ok, no) => { const im = new Image(), t = setTimeout(() => no(Error('slow')), 15000); im.referrerPolicy = 'no-referrer'; im.onload = () => { clearTimeout(t); im.naturalWidth > 40 ? ok(im) : no(Error('small')); }; im.onerror = () => { clearTimeout(t); no(Error('gone')); }; im.src = src; });
+async function call(body) {
+  let r; try { r = await fetch(link.url, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ pass: link.pass, ...body }) }); r = JSON.parse(await r.text()); } catch { throw Error('No answer from your script. Check the connection and the address, then try again.'); }
+  if (r.error) throw Object.assign(Error(r.error), { pass: r.pass }); return r;
+}
+function chat(id) {
+  const f = $('.chat'), log = $('.log', f), ta = $('textarea', f), go = $('.ask button', f), t = talks[id] ||= [];
+  const here = () => f.isConnected;
+  const draw = () => {
+    log.innerHTML = t.map((m, i) => m.setup ? `<div class="setup"><p><b>${link.url ? 'Connection' : 'Not connected yet'}</b>${link.url ? 'Change the address or passcode of your script.' : 'This box needs your script\'s address and passcode. You enter them once on this phone. Your Claude key stays in the script and never comes here.'}</p><input name="url" type="url" autocomplete="off" placeholder="Script address" aria-label="Script address" value="${esc(link.url)}"><input name="pass" type="password" autocomplete="off" placeholder="Passcode" aria-label="Passcode"><button type="button" data-link>Connect</button></div>` : `<p class="${m.me ? 'me' : 'it'}">${esc(m.text)}</p>${m.done?.length ? `<ul>${m.done.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${m.batch && !m.undone ? `<button type="button" data-undo="${i}">${m.old ? 'Undo the last one' : 'Undo'}</button>` : m.undone ? '<p class="it">Undone.</p>' : ''}`).join('') + (busy === id ? '<p class="it wait">Working on it. Looking things up can take a minute.</p>' : '');
+    log.hidden = !t.length && busy !== id; go.disabled = !!busy; log.scrollTop = log.scrollHeight;
+  };
+  const again = async () => { const y = scrollY; hear(); if (location.hash === '#show-' + id) { show(id); square(view); scrollTo(0, y); } };
+  const setup = () => { if (!t.some(m => m.setup)) t.push({ setup: true }); draw(); };
+  ta.onfocus = async () => {
+    if (!link.url) return setup(); if (t.length) return;
+    const l = (await load(id).catch(() => 0))?.edits; if (l?.length && !t.length && here()) { t.push({ text: `This page has ${l.length === 1 ? 'one earlier change' : l.length + ' earlier changes'} from here.`, batch: l.at(-1).at, old: true }); draw(); }
+  };
+  ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(132, ta.scrollHeight + 4) + 'px'; };
+  ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } };
+  f.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if ('link' in b.dataset) {
+      const u = $('[name=url]', f).value.trim(), p = $('[name=pass]', f).value.trim(), said = $('.setup p', f);
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u) || !p) return said.innerHTML = '<b>Check both boxes</b>The address starts with https://script.google.com/macros/s/ and ends in /exec.';
+      localStorage.setItem('stubs-link', u); localStorage.setItem('stubs-pass', p); b.disabled = true; b.textContent = 'Connecting';
+      try { await call({ hello: true }); talks[id].splice(0, t.length, { text: 'Connected. Tell me what to change on this page.' }); } catch (x) { localStorage.removeItem('stubs-link'); localStorage.removeItem('stubs-pass'); if (here()) { said.innerHTML = `<b>That didn't connect</b>${esc(x.message)}`; b.disabled = false; b.textContent = 'Connect'; } return; }
+      return draw();
+    }
+    if (b.dataset.undo) {
+      const m = t[+b.dataset.undo]; b.disabled = true;
+      try { const v = await load(id); const gone = v.edits.find(x => x.at === m.batch); v.edits = v.edits.filter(x => x.at !== m.batch); for (const c of gone?.changes || []) if (c.op === 'add_note') v.note = v.note.replace(c.text, '').trim(); await save(id, v); lead(id, v); m.undone = true; await again(); } catch (x) { t.push({ text: `That didn't undo. ${x.message}` }); draw(); }
+    }
+  };
+  f.onsubmit = async e => {
+    e.preventDefault(); const say = ta.value.trim(); if (!say || busy) return; if (!link.url) return setup();
+    const past = t.filter(m => !m.setup && !m.bad && !m.old).slice(-8).map(m => ({ role: m.me ? 'user' : 'assistant', text: m.text + (m.done?.length ? `\n[${m.undone ? 'Undone by the user' : 'Done'}: ${m.done.join('; ')}]` : '') }));
+    t.push({ me: true, text: say }); ta.value = ''; ta.oninput(); busy = id; draw();
+    try {
+      const r = await call({ show: brief(byId[id]), past, say }), v = await load(id) || { note: '', pics: [] }, ok = [], done = [], trial = JSON.parse(JSON.stringify(byId[id]));
+      for (const c of (r.changes || []).slice(0, 40)) {
+        try { if (c.op === 'add_picture') { const im = await loads(web(c.img)); c.w = im.naturalWidth; c.h = im.naturalHeight; } done.push(change(trial, c)); ok.push(c); }
+        catch (x) { done.push(c.op === 'add_picture' ? `Left out a picture that would not load: ${txt(c.title, 160)}` : `Skipped one change. ${x.message}.`); }
+      }
+      const at = ok.length ? Date.now() : 0;
+      if (at) { (v.edits ||= []).push({ at, changes: ok }); for (const c of ok) if (c.op === 'add_note') v.note = (v.note ? v.note.trim() + '\n' : '') + txt(c.text, 2000); await save(id, v); lead(id, v); }
+      t.push({ text: r.say || 'Done.', done, batch: at }); busy = ''; if (at) return again();
+    } catch (x) { t.push({ text: x.message, bad: true }); if (x.pass) t.push({ setup: true }); }
+    busy = ''; const now = $('.chat'); if (now && location.hash === '#show-' + id) now === f ? draw() : chat(id);
+  };
+  draw();
 }
 
 const thumbs = l => `<div class="thumbs">${l.map(s => `<a href="#show-${s.id}" aria-label="${esc(s.act)}, ${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div>`;
@@ -251,10 +349,10 @@ function tallies() {
   view.innerHTML = `<section class="sec"><h2>${peak.join(' and ')} ${peak.length > 1 ? 'were the big years' : 'was the big year'}</h2><p>${names[max] || max} shows${peak.length > 1 ? ' each' : ''}. One block is one night, in the color of its picture.</p><div class="chart" role="img" aria-label="Shows per year. ${n.map((x, i) => x.length ? yrs[i] + ': ' + x.length : '').filter(Boolean).join(', ')}">${n.map(x => `<div>${x.map(s => `<i style="background:${s.pal || 'var(--accent)'}"></i>`).join('')}</div>`).join('')}</div><div class="axis"><span>1987</span><span>1997</span><span>2007</span><span>2018</span></div></section>
   <section class="sec"><h2>Seen more than once</h2>${top.map(([a, l]) => `<div class="band"><b>${l.length}</b><div><p>${esc(a)}</p><div>${l.map(s => `<a href="#show-${s.id}" aria-label="${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div></div></div>`).join('')}</section>
   <section class="sec"><h2>Songs you've heard most</h2><p>From the ${S.filter(s => s.sets).length} shows with a setlist.</p><ol class="songs">${songs.map(([t, l]) => `<li><span>${esc(t)} <small>${esc(byId[l[0]].act)}</small></span><b>${l.length}</b></li>`).join('')}</ol></section>
-  <section class="sec"><h2>Your photos and notes</h2><p>They are kept on this phone only. Save a copy now and then.</p><button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p></section>`;
+  <section class="sec"><h2>Your photos, notes and changes</h2><p>They are kept on this phone only. Save a copy now and then.</p><button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p></section>`;
   const say = t => $('#say').textContent = t;
   $('#out').onclick = async () => { if (self !== top) return say('Saving a copy works from the home-screen version, not this preview.'); try { const d = await db(), all = {}; await new Promise((ok, no) => { const r = d.transaction('mine').objectStore('mine').openCursor(); r.onsuccess = () => { const c = r.result; if (c) { all[c.key] = c.value; c.continue(); } else ok(); }; r.onerror = () => no(r.error); }); const f = new File([JSON.stringify(all)], 'stubs-copy.json', { type: 'application/json' }); if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } say(`Copied ${Object.keys(all).length} shows.`); } catch (e) { if (e.name !== 'AbortError') say(`That didn't work. ${e.message}`); } };
-  $('#in').onchange = async e => { try { const all = JSON.parse(await e.target.files[0].text()); let k = 0; for (const [id, v] of Object.entries(all)) if (byId[id] && v && Array.isArray(v.pics)) { const cur = await load(id) || { note: '', pics: [] }; const note = !cur.note || cur.note === v.note ? String(v.note || '') : v.note ? cur.note + '\n' + v.note : cur.note; const next = { note, pics: [...new Set([...cur.pics, ...v.pics.filter(p => /^data:image\/jpeg;base64,/.test(p))])], ...(cur.main && { main: cur.main }) }, i = v.main ? next.pics.indexOf(v.pics[v.main.i]) : -1; if (!cur.main && i >= 0) next.main = { i, ...await measure(next.pics[i]) }; await save(id, next); lead(id, next); k++; } say(`Added notes and photos to ${k} shows.`); } catch (x) { say(`That file couldn't be read. ${x.message}`); } };
+  $('#in').onchange = async e => { try { const all = JSON.parse(await e.target.files[0].text()); let k = 0; for (const [id, v] of Object.entries(all)) if (byId[id] && v && Array.isArray(v.pics)) { const cur = await load(id) || { note: '', pics: [] }; const note = !cur.note || cur.note === v.note ? String(v.note || '') : v.note ? cur.note + '\n' + v.note : cur.note; const next = { note, pics: [...new Set([...cur.pics, ...v.pics.filter(p => /^data:image\/jpeg;base64,/.test(p))])], ...(cur.main && { main: cur.main }), edits: cur.edits?.length ? cur.edits : Array.isArray(v.edits) ? v.edits : [] }, i = v.main ? next.pics.indexOf(v.pics[v.main.i]) : -1; if (!cur.main && i >= 0) next.main = { i, ...await measure(next.pics[i]) }; await save(id, next); lead(id, next); k++; } hear(); say(`Added notes and photos to ${k} shows.`); } catch (x) { say(`That file couldn't be read. ${x.message}`); } };
 }
 
 let cameFrom = '', last = '', opened = '', y0 = 0;
