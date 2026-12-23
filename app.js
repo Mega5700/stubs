@@ -50,7 +50,7 @@ function square(root) {
       for (let r = 0; r < 8; r++) if (r !== i) { const f = m[r][i] / m[i][i]; for (let c = i; c < 9; c++) m[r][c] -= f * m[i][c]; }
     }
     const [a, b, c, d, e, f, g, h] = m.map((r, i) => r[8] / r[i]);
-    im.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${ih}px;max-width:none;object-fit:fill;transform-origin:0 0;transform:matrix3d(${[a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, 1].join()})`;
+    im.style.cssText = `position:absolute;padding:0;left:0;top:0;width:${W}px;height:${ih}px;max-width:none;object-fit:fill;transform-origin:0 0;transform:matrix3d(${[a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, 1].join()})`;
     p.style.clipPath = !fill && (w < W - 1 || k < H - 1) ? `inset(${t}px ${l}px)` : '';
   });
 }
@@ -356,10 +356,10 @@ function hunt(id) {
   async function libraries() {
     const turn = f.turn = {}, words = f.words, seen = new Set(); f.busy = true; f.failed = false; f.groups = []; draw();
     const settle = async l => { const r = await Promise.allSettled(l); if (r.every(x => x.status === 'rejected')) f.failed = true; return r.flatMap(x => x.value || []); };
-    const names = (l, n) => { const k = plainly(n).replace(/^the /, ''); return l.filter(x => ` ${plainly(x.all)} `.includes(` ${k} `)); };
+    const names = (l, n, k = 'all') => { const say = t => ` ${plainly(t).replace(/theatre/g, 'theater')} `, a = say(n).replace(/^ the /, ' '), by = {}; return l.filter(x => say(x[k]).includes(a) && (by[x.who] = (by[x.who] || 0) + 1) < 5); };
     const jobs = words ? [settle([flickr(words), commons(words)]).then(l => ['', dress(l, 'b', seen)])] : [
       settle([flickr(`"${act}" (band | concert | live | music)`), commons(`"${act}" (concert OR band OR live OR music)`)]).then(l => [s.act, dress(names(l, act), 'b', seen)]),
-      settle([flickr(`"${s.venue}" ${s.city.split(',')[0]}`), commons(`"${s.venue}" ${s.city.split(',')[0]}`)]).then(l => [s.venue, dress(l, 'p', seen)])];
+      settle([flickr(`"${s.venue}" ${s.city.split(',')[0]}`), commons(`"${s.venue}" ${s.city.split(',')[0]}`)]).then(l => [s.venue, dress(names(l, s.venue, 'name'), 'p', seen)])];
     const got = await Promise.all(jobs); if (f.turn !== turn) return;
     f.groups = got.filter(x => x[1].length); f.busy = false; draw();
   }
