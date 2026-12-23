@@ -303,7 +303,7 @@ async function call(body) {
 
 // ---- Sync. iPhone gives Safari and the Home Screen app separate storage, so both keep a copy and meet in the owner's Google Drive.
 // The private code is made here and never leaves the owner's copies of the app. `base` is the version of each show last seen in Drive; `dirty` marks shows changed since.
-const DRIVE = '';
+const DRIVE = 'https://script.google.com/macros/s/AKfycbxGdr8QCgHrd_4g3l2kyj30mqnQ38hoe0Q_4DdSMdyA2aZtqkumc1AKvO7AUpDEgSk/exec';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } }, keepIn = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const link = read('stubs-sync', { code: '', base: {} }), dirty = read('stubs-dirty', {});
 let syncing = null, more = false, soon, told = '';
@@ -367,16 +367,16 @@ function sync() {
 }
 async function connect(code, op) {
   const was = link.code; link.code = code; try { await drive(op); } catch (x) { link.code = was; throw x; }
-  link.base = {}; for (const k in dirty) delete dirty[k]; for (const id of await tx('readonly', s => s.getAllKeys())) { const v = await load(id); if (v.note || v.pics?.length || v.edits?.length) dirty[id] = Date.now(); }
+  link.base = {}; for (const k in dirty) delete dirty[k]; for (const id of await tx('readonly', s => s.getAllKeys())) { const v = await load(id); if (full(v)) dirty[id] = Date.now(); }
   keepIn('stubs-sync', link); keepIn('stubs-dirty', dirty); navigator.storage?.persist?.().catch(() => {}); return sync();
 }
 // The first copy that has photos turns sync on. The next copy opened within the hour joins by itself, and after that one the door is closed.
-const me = crypto.randomUUID();
+const me = crypto.randomUUID(), full = v => v && (v.note || v.pics?.length || v.edits?.length);
 async function pair() {
   if (link.code || !DRIVE || self !== top) return;
   try {
     const r = await drive('pair', { me }); if (r.code) { await connect(r.code, 'list'); return; }
-    if (!r.open || !(await tx('readonly', s => s.count()))) return;
+    if (!r.open || !(await tx('readonly', s => s.getAll())).some(full)) return;
     await connect(btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''), 'start');
   } catch {}
 }
