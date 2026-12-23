@@ -1,18 +1,18 @@
-@font-face{font-family:'League Gothic';src:url(fonts/league-gothic.woff2) format('woff2');font-weight:400;font-display:swap}
-@font-face{font-family:'Instrument Sans';src:url(fonts/instrument-sans.woff2) format('woff2');font-weight:400 700;font-display:swap}
-:root{--wall:#eceeea;--ink:#17191a;--soft:#55595a;--line:#cdd1cb;--panel:#fff;--accent:#2446c9;--on:#fff;--pad:16px;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--wall:#191b1c;--ink:#f1f2ee;--soft:#a9aeac;--line:#373b3c;--panel:#26292a;--accent:#ffc93c;--on:#17191a;color-scheme:dark}}
-:root[data-theme=light]{--wall:#eceeea;--ink:#17191a;--soft:#55595a;--line:#cdd1cb;--panel:#fff;--accent:#2446c9;--on:#fff;color-scheme:light}
-:root[data-theme=dark]{--wall:#191b1c;--ink:#f1f2ee;--soft:#a9aeac;--line:#373b3c;--panel:#26292a;--accent:#ffc93c;--on:#17191a;color-scheme:dark}
+@font-face{font-family:'Sofia Sans Extra Condensed';src:url(fonts/sofia-sans-extra-condensed.woff2) format('woff2');font-weight:1 1000;font-display:swap}
+@font-face{font-family:'Sofia Sans';src:url(fonts/sofia-sans.woff2) format('woff2');font-weight:1 1000;font-display:swap}
+:root{--wall:#eceeea;--ink:#17191a;--soft:#55595a;--line:#cdd1cb;--panel:#fff;--accent:#17191a;--on:#eceeea;--pad:16px;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--wall:#191b1c;--ink:#f1f2ee;--soft:#a9aeac;--line:#373b3c;--panel:#26292a;--accent:#f1f2ee;--on:#191b1c;color-scheme:dark}}
+:root[data-theme=light]{--wall:#eceeea;--ink:#17191a;--soft:#55595a;--line:#cdd1cb;--panel:#fff;--accent:#17191a;--on:#eceeea;color-scheme:light}
+:root[data-theme=dark]{--wall:#191b1c;--ink:#f1f2ee;--soft:#a9aeac;--line:#373b3c;--panel:#26292a;--accent:#f1f2ee;--on:#191b1c;color-scheme:dark}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
-body{background:var(--wall);color:var(--ink);font:400 16px/1.4 'Instrument Sans',-apple-system,system-ui,sans-serif;padding-bottom:calc(100px + env(safe-area-inset-bottom));overflow-x:clip}
+body{background:var(--wall);color:var(--ink);font:400 16px/1.4 'Sofia Sans',-apple-system,system-ui,sans-serif;padding-bottom:calc(100px + env(safe-area-inset-bottom));overflow-x:clip}
 body.open{padding-bottom:0}
 a{color:inherit}button,input,textarea{font:inherit;color:inherit}
 main{max-width:620px;margin:0 auto}
 h1{font-size:72px;line-height:.92}
 h2{font-size:38px;line-height:1}
-h1,h2,.next b,.band>b,.band p,.cap strong,#tabs a,.pic.bare b{font-family:'League Gothic',Impact,sans-serif;font-weight:400;letter-spacing:0}
+h1,h2,.next b,.band>b,.band p,.cap strong,#tabs a,.pic.bare b{font-family:'Sofia Sans Extra Condensed',Impact,sans-serif;font-weight:800;letter-spacing:0}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .lead{padding:6px var(--pad) 18px;color:var(--soft)}
 .pic{display:block;position:relative;overflow:hidden;background:var(--line)}
@@ -33,7 +33,7 @@ h1,h2,.next b,.band>b,.band p,.cap strong,#tabs a,.pic.bare b{font-family:'Leagu
 .card .pic{background:none}.card .pic img{object-fit:contain}
 .card:active{transform:scale(.985)}
 .cap{display:grid;grid-template-columns:1fr auto;column-gap:16px;padding:12px 14px 14px;font-size:15px;line-height:1.35}
-.cap strong{grid-column:1/-1;font-size:38px;line-height:.98;padding-bottom:6px;text-wrap:balance}
+.cap strong{grid-column:1/-1;font-size:36px;line-height:.98;padding-bottom:6px;text-wrap:balance}
 .cap time{grid-column:2;grid-row:2;text-align:right}.cap .venue{grid-column:1;grid-row:2}.cap .what{grid-column:1;grid-row:3}.cap .plex{grid-column:2;grid-row:3}.what:empty{display:none}
 .plex{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-weight:700}
 .plex i{border:5px solid transparent;border-left:8px solid currentColor;border-right:0}

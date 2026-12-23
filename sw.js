@@ -1,5 +1,5 @@
 // Fonts come from the phone once seen. Everything else is fetched fresh, with the saved copy as a fallback offline.
-const NAME = 'stubs-3';
+const NAME = 'stubs-4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('stubs-') && k !== NAME).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
