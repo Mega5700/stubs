@@ -18,8 +18,6 @@ h1,h2,.next b,.band>b{font-stretch:112%}
 .pic img{display:block;width:100%;height:100%;object-fit:cover}
 .pic.sq{aspect-ratio:1!important}.pic.sq img{object-position:50% 20%}
 .pic.bare{display:grid;place-items:center;padding:8px;text-align:center;font-size:15px;line-height:1.1;color:var(--ink)}
-.pic .own{position:absolute;right:8px;bottom:8px;width:28px;height:28px;border-radius:50%;background:#ffc93c;display:grid;place-items:center;box-shadow:0 0 0 2px #17191a}
-.pic .own::after{content:"";margin-left:3px;border:6px solid transparent;border-left:9px solid #17191a;border-right:0}
 /* next anniversary */
 .next{display:grid;grid-template-columns:52px 1fr;gap:12px;align-items:center;padding:4px var(--pad) 14px;text-decoration:none;font-size:15px;line-height:1.3;color:var(--soft)}
 .next[hidden],.find[hidden],#line[hidden]{display:none}
@@ -29,22 +27,32 @@ h1,h2,.next b,.band>b{font-stretch:112%}
 .find button{border:1.5px solid var(--line);background:none;border-radius:4px;padding:0 14px;font-size:15px;font-weight:600;cursor:pointer}
 .find button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
 /* the feed */
-.card{display:block;text-decoration:none;margin-bottom:34px}
-.card .pic img{object-fit:contain}
-.cap{display:grid;grid-template-columns:1fr auto;column-gap:16px;padding:11px var(--pad) 0;font-size:15px;line-height:1.35;color:var(--soft)}
-.cap strong{font-size:22px;font-weight:800;font-stretch:112%;letter-spacing:-.025em;line-height:1.1;color:var(--ink);padding-bottom:3px}
-.cap time{padding-top:4px}.cap>span{grid-column:1/-1}.what:empty{display:none}
+.card{display:block;margin:0 12px 18px;border-radius:14px;overflow:hidden;background:var(--bg);color:var(--fg);text-decoration:none}
+.card .pic{background:none}.card .pic img{object-fit:contain}
+.card:active{transform:scale(.985)}
+.cap{display:grid;grid-template-columns:1fr auto;column-gap:16px;padding:12px 14px 14px;font-size:15px;line-height:1.35}
+.cap strong{font-size:22px;font-weight:800;font-stretch:112%;letter-spacing:-.025em;line-height:1.1;padding-bottom:3px}
+.cap time{padding-top:4px;text-align:right}.cap .what{grid-column:1/-1}.what:empty{display:none}
+.plex{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-weight:700}
+.plex i{border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
+/* the overview */
+.all{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:0 3px;grid-auto-rows:max(54px,calc((100dvh - 172px - env(safe-area-inset-top) - env(safe-area-inset-bottom))/max(var(--rows),12) - 3px))}
+.all button{position:relative;border:0;padding:0;background:none;cursor:pointer;min-width:0}
+.pic.cell{width:100%;height:100%;aspect-ratio:auto!important}.pic.cell img{object-position:50% 20%}
+.all .on{outline:3px solid var(--accent);outline-offset:-1px;z-index:1}
 .none{padding:30px var(--pad) 60px;color:var(--soft)}
-#tabs{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:18px;max-width:620px;margin:0 auto;padding:env(safe-area-inset-top) 6px 0 var(--pad);background:var(--wall);transition:transform .22s}
+#tabs{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:clamp(11px,4vw,16px);max-width:620px;margin:0 auto;padding:env(safe-area-inset-top) 6px 0 var(--pad);background:var(--wall);transition:transform .22s}
 #tabs.away{transform:translateY(-101%)}
-#tabs a{display:flex;align-items:center;height:58px;text-decoration:none;font-size:25px;font-weight:800;font-stretch:112%;letter-spacing:-.03em;color:var(--soft)}
+#tabs a{display:flex;align-items:center;height:58px;text-decoration:none;font-size:clamp(20px,5.9vw,23px);font-weight:800;font-stretch:112%;letter-spacing:-.03em;color:var(--soft)}
 #tabs a[aria-current]{color:var(--ink)}
-#seek{margin-left:auto;width:48px;height:48px;border:0;background:none;display:grid;place-items:center;cursor:pointer}
-#seek svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round}
+#glance{margin-left:auto}#seek{margin-left:-10px}#glance[aria-pressed=true]{color:var(--accent)}
+#glance,#seek{width:48px;height:48px;border:0;background:none;display:grid;place-items:center;cursor:pointer}
+#glance svg,#seek svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round}
 body.open #tabs{display:none}
 /* the timeline */
 #line{position:fixed;left:0;right:0;bottom:0;z-index:10;max-width:620px;margin:0 auto;padding:12px var(--pad) calc(8px + env(safe-area-inset-bottom));background:var(--wall);border-top:1.5px solid var(--line);touch-action:none;cursor:ew-resize;-webkit-user-select:none;user-select:none}
-.marks{display:flex;gap:4px;height:34px;align-items:flex-end}
+.marks u{flex:0 0 4px;height:3px;background:var(--line)}
+.marks{display:flex;gap:3px;height:34px;align-items:flex-end}
 .marks div{display:flex;gap:1px;align-items:flex-end;height:100%;min-width:0}
 .marks i{flex:1;height:20px;background:color-mix(in srgb,var(--c) 72%,var(--ink));transition:height .12s}
 .marks i.on{height:34px;background:var(--accent)}
@@ -113,7 +121,9 @@ textarea::placeholder{color:inherit;opacity:.72}
 .mine{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .mine:empty{display:none}
 .mine figure{position:relative}.mine img{display:block;width:100%}
-.mine button{position:absolute;right:0;top:0;width:44px;height:44px;border:0;background:#17191a;color:#fff;font-size:22px;line-height:1;cursor:pointer}
+.mine .lead{position:static;width:100%;height:46px;background:none;color:inherit;font-size:15px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.mine .lead[aria-pressed=true]{text-decoration:none;font-weight:800}
+.mine button:not(.lead){position:absolute;right:0;top:0;width:44px;height:44px;border:0;background:#17191a;color:#fff;font-size:22px;line-height:1;cursor:pointer}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:42px}
 .pair a{text-decoration:none;font-size:14px;font-weight:600}.pair .pic{margin-bottom:7px}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
