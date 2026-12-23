@@ -4,7 +4,7 @@
  *
  * Google limits it to files it made itself. It can't see anything else in your Drive.
  * Only a copy of the app that holds your private code gets in. The first copy with photos makes the code.
- * For one hour after that, any other copy you open picks the code up by itself. Then the door closes,
+ * For one hour after that, one other copy can pick the code up by itself. Then the door closes,
  * and only a fingerprint of the code is kept here.
  */
 
@@ -33,7 +33,7 @@ const SHOW = /^\d{4}-\d\d-\d\d[\w-]{0,8}$/, PIC = /^[0-9a-f]{40}$/;
 
 function handle(q) {
   const props = PropertiesService.getScriptProperties();
-  if (q.op === 'pair') return props.getProperty('CODE') ? { code: CacheService.getScriptCache().get('PAIR') || '' } : { open: Date.now() < Number(props.getProperty('OPEN_UNTIL') || 0) };
+  if (q.op === 'pair') return pair(props, String(q.me || ''));
   enter(props, q);
   if (q.op === 'start' || q.op === 'list') {
     const all = props.getProperties(), shows = {};
@@ -88,6 +88,17 @@ function enter(props, q) {
     if (Date.now() > Number(props.getProperty('OPEN_UNTIL') || 0)) throw plain('Sync is closed to new codes. Run setup in the script first.');
     props.setProperty('CODE', mark);
     CacheService.getScriptCache().put('PAIR', q.code, 3600);
+  });
+}
+
+/** Hands the code to one other copy of the app, once, in the hour after sync starts. Asking again from the same copy is fine, because a phone can lose the answer. */
+function pair(props, me) {
+  if (!props.getProperty('CODE')) return { open: Date.now() < Number(props.getProperty('OPEN_UNTIL') || 0) };
+  if (!/^[\w-]{36}$/.test(me)) return { code: '' };
+  return locked(() => {
+    const cache = CacheService.getScriptCache(), code = cache.get('PAIR'), by = cache.get('PAIR_BY');
+    if (!code || (by && by !== me)) return { code: '' };
+    cache.put('PAIR_BY', me, 3600); return { code };
   });
 }
 
