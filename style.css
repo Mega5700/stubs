@@ -144,7 +144,6 @@ input[type=file]:focus-visible+.btn{outline:3px solid var(--fg);outline-offset:3
 .log p{padding:5px 0;white-space:pre-line;overflow-wrap:anywhere}.log .me{font-weight:700;padding-top:12px}
 .log ul{list-style:none;padding:3px 0 3px 12px;border-left:3px solid currentColor;font-size:15px}
 .log button{border:0;border-radius:4px;background:var(--bg,var(--wall));color:var(--fg,var(--ink));font-weight:700;font-size:15px;min-height:44px;padding:0 16px;margin-top:8px;cursor:pointer}
-.setup b{display:block}.setup input{display:block;width:100%;height:46px;margin-top:8px;border:0;border-radius:4px;background:color-mix(in srgb,var(--bg,var(--wall)) 16%,transparent);padding:0 13px;font-size:16px;-webkit-appearance:none}
 .chat ::placeholder{color:inherit;opacity:.8}.chat :focus-visible{outline-color:currentColor}
 /* places and tallies */
 .place{padding:0 var(--pad) 30px}

@@ -248,7 +248,7 @@ async function mine(id) {
     } else { b.dataset.sure = 1; b.textContent = 'Remove?'; b.style.cssText = 'width:auto;padding:0 12px;font-size:15px'; } };
 }
 
-// ---- The chat on each page. It talks to a small script in Josh's own Google account, which holds the Claude key and hands back a list of changes.
+// ---- The chat on each page. It talks to a small script in the owner's Google account, which holds the Claude key and hands back a list of changes.
 const web = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
 const txt = (x, n = 400) => String(x ?? '').trim().slice(0, n);
 const FIELD = { act: 'band', with: 'support', venue: 'venue', city: 'city', hook: 'headline line', doubt: '"Worth checking" note' };
@@ -271,7 +271,7 @@ function change(s, e) {
   }
   throw Error('Unknown change');
 }
-const link = { get url() { return localStorage.getItem('stubs-link') || ''; }, get pass() { return localStorage.getItem('stubs-pass') || ''; } };
+const SCRIPT = 'https://script.google.com/macros/s/AKfycbyS6NXv42eL4CKukPtQ0MUKkXmgc8LKdNAZNGViUs6Uqt132zCBQbzNgiD02v3N2lAO/exec';
 const talks = {}; let busy = '';
 const chatBox = () => `<form class="chat"><div class="log" role="log" hidden></div><div class="ask"><textarea rows="1" aria-label="Ask for a change to this page" placeholder="Ask for a change"></textarea><button aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></form>`;
 function brief(s) {
@@ -280,41 +280,34 @@ function brief(s) {
 }
 const loads = src => new Promise((ok, no) => { const im = new Image(), t = setTimeout(() => no(Error('slow')), 15000); im.referrerPolicy = 'no-referrer'; im.onload = () => { clearTimeout(t); im.naturalWidth > 40 ? ok(im) : no(Error('small')); }; im.onerror = () => { clearTimeout(t); no(Error('gone')); }; im.src = src; });
 async function call(body) {
-  let r; try { r = await fetch(link.url, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ pass: link.pass, ...body }) }); r = JSON.parse(await r.text()); } catch { throw Error('No answer from your script. Check the connection and the address, then try again.'); }
-  if (r.error) throw Object.assign(Error(r.error), { pass: r.pass }); return r;
+  let r; try { r = await fetch(SCRIPT, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); r = JSON.parse(await r.text()); } catch { throw Error('No answer from your script. Check your connection and try again.'); }
+  if (r.error) throw Error(r.error); return r;
 }
 function chat(id) {
+  for (const k of ['stubs-link', 'stubs-pass']) localStorage.removeItem(k);
   const f = $('.chat'), log = $('.log', f), ta = $('textarea', f), go = $('.ask button', f), t = talks[id] ||= [];
   const here = () => f.isConnected;
   const draw = () => {
-    log.innerHTML = t.map((m, i) => m.setup ? `<div class="setup"><p><b>${link.url ? 'Connection' : 'Not connected yet'}</b>${link.url ? 'Change the address or passcode of your script.' : 'This box needs your script\'s address and passcode. You enter them once on this phone. Your Claude key stays in the script and never comes here.'}</p><input name="url" type="url" autocomplete="off" placeholder="Script address" aria-label="Script address" value="${esc(link.url)}"><input name="pass" type="password" autocomplete="off" placeholder="Passcode" aria-label="Passcode"><button type="button" data-link>Connect</button></div>` : `<p class="${m.me ? 'me' : 'it'}">${esc(m.text)}</p>${m.done?.length ? `<ul>${m.done.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${m.batch && !m.undone ? `<button type="button" data-undo="${i}">${m.old ? 'Undo the last one' : 'Undo'}</button>` : m.undone ? '<p class="it">Undone.</p>' : ''}`).join('') + (busy === id ? '<p class="it wait">Working on it. Looking things up can take a minute.</p>' : '');
+    log.innerHTML = t.map((m, i) => `<p class="${m.me ? 'me' : 'it'}">${esc(m.text)}</p>${m.done?.length ? `<ul>${m.done.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${m.batch && !m.undone ? `<button type="button" data-undo="${i}">${m.old ? 'Undo the last one' : 'Undo'}</button>` : m.undone ? '<p class="it">Undone.</p>' : ''}`).join('') + (busy === id ? '<p class="it wait">Working on it. Looking things up can take a minute.</p>' : '');
     log.hidden = !t.length && busy !== id; go.disabled = !!busy; log.scrollTop = log.scrollHeight;
   };
   const again = async () => { const y = scrollY; hear(); if (location.hash === '#show-' + id) { show(id); square(view); scrollTo(0, y); } };
-  const setup = () => { if (!t.some(m => m.setup)) t.push({ setup: true }); draw(); };
   ta.onfocus = async () => {
-    if (!link.url) return setup(); if (t.length) return;
+    if (t.length) return;
     const l = (await load(id).catch(() => 0))?.edits; if (l?.length && !t.length && here()) { t.push({ text: `This page has ${l.length === 1 ? 'one earlier change' : l.length + ' earlier changes'} from here.`, batch: l.at(-1).at, old: true }); draw(); }
   };
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(132, ta.scrollHeight + 4) + 'px'; };
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } };
   f.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if ('link' in b.dataset) {
-      const u = $('[name=url]', f).value.trim(), p = $('[name=pass]', f).value.trim(), said = $('.setup p', f);
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u) || !p) return said.innerHTML = '<b>Check both boxes</b>The address starts with https://script.google.com/macros/s/ and ends in /exec.';
-      localStorage.setItem('stubs-link', u); localStorage.setItem('stubs-pass', p); b.disabled = true; b.textContent = 'Connecting';
-      try { await call({ hello: true }); talks[id].splice(0, t.length, { text: 'Connected. Tell me what to change on this page.' }); } catch (x) { localStorage.removeItem('stubs-link'); localStorage.removeItem('stubs-pass'); if (here()) { said.innerHTML = `<b>That didn't connect</b>${esc(x.message)}`; b.disabled = false; b.textContent = 'Connect'; } return; }
-      return draw();
-    }
     if (b.dataset.undo) {
       const m = t[+b.dataset.undo]; b.disabled = true;
       try { const v = await load(id); const gone = v.edits.find(x => x.at === m.batch); v.edits = v.edits.filter(x => x.at !== m.batch); for (const c of gone?.changes || []) if (c.op === 'add_note') v.note = v.note.replace(c.text, '').trim(); await save(id, v); lead(id, v); m.undone = true; await again(); } catch (x) { t.push({ text: `That didn't undo. ${x.message}` }); draw(); }
     }
   };
   f.onsubmit = async e => {
-    e.preventDefault(); const say = ta.value.trim(); if (!say || busy) return; if (!link.url) return setup();
-    const past = t.filter(m => !m.setup && !m.bad && !m.old).slice(-8).map(m => ({ role: m.me ? 'user' : 'assistant', text: m.text + (m.done?.length ? `\n[${m.undone ? 'Undone by the user' : 'Done'}: ${m.done.join('; ')}]` : '') }));
+    e.preventDefault(); const say = ta.value.trim(); if (!say || busy) return;
+    const past = t.filter(m => !m.bad && !m.old).slice(-8).map(m => ({ role: m.me ? 'user' : 'assistant', text: m.text + (m.done?.length ? `\n[${m.undone ? 'Undone by the user' : 'Done'}: ${m.done.join('; ')}]` : '') }));
     t.push({ me: true, text: say }); ta.value = ''; ta.oninput(); busy = id; draw();
     try {
       const r = await call({ show: brief(byId[id]), past, say }), v = await load(id) || { note: '', pics: [] }, ok = [], done = [], trial = JSON.parse(JSON.stringify(byId[id]));
@@ -325,7 +318,7 @@ function chat(id) {
       const at = ok.length ? Date.now() : 0;
       if (at) { (v.edits ||= []).push({ at, changes: ok }); for (const c of ok) if (c.op === 'add_note') v.note = (v.note ? v.note.trim() + '\n' : '') + txt(c.text, 2000); await save(id, v); lead(id, v); }
       t.push({ text: r.say || 'Done.', done, batch: at }); busy = ''; if (at) return again();
-    } catch (x) { t.push({ text: x.message, bad: true }); if (x.pass) t.push({ setup: true }); }
+    } catch (x) { t.push({ text: x.message, bad: true }); }
     busy = ''; const now = $('.chat'); if (now && location.hash === '#show-' + id) now === f ? draw() : chat(id);
   };
   draw();
