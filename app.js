@@ -41,7 +41,7 @@ const pic = (s, eager, extra = '') => { const x = s.pics[0]; return `<span class
 function square(root) {
   root.querySelectorAll('.pic').forEach(p => {
     const x = byId[p.dataset.s].pics[+p.dataset.n], im = p.querySelector('img'), W = p.clientWidth, H = p.clientHeight; if (!im || !W || !x?.q) return;
-    const fill = p.matches('.sq,.cell'), k = (fill ? Math.max : Math.min)(W / x.r, H), w = k * x.r, l = (W - w) / 2, t = fill ? (H - k) * .3 : (H - k) / 2, ih = W * x.h / x.w;
+    const fill = p.matches('.sq,.cell,.fill'), m0 = p.matches('.fit') ? W * .12 : 0, k = (fill ? Math.max : Math.min)((W - m0) / x.r, H - m0), w = k * x.r, l = (W - w) / 2, t = fill ? (H - k) * .3 : (H - k) / 2, ih = W * x.h / x.w;
     const src = [0, 2, 4, 6].map(i => [x.q[i] * W, x.q[i + 1] * ih]), dst = [[l, t], [l + w, t], [l + w, t + k], [l, t + k]];
     const m = src.flatMap(([a, b], i) => { const [u, v] = dst[i]; return [[a, b, 1, 0, 0, 0, -u * a, -u * b, u], [0, 0, 0, a, b, 1, -v * a, -v * b, v]]; });
     for (let i = 0; i < 8; i++) {
@@ -57,13 +57,14 @@ function square(root) {
 addEventListener('error', e => {
   const im = e.target, p = im.closest?.('.pic'); if (!p || im.tagName !== 'IMG') return;
   const s = byId[p.dataset.s], n = ++p.dataset.n && +p.dataset.n, x = s.pics[n];
-  if (x) { im.removeAttribute('style'); p.style.clipPath = ''; im.src = sized(x.img, 500); if (!p.classList.contains('sq')) p.style.aspectRatio = shape(x); const t = p.closest('.card')?.querySelector('.what'); if (t) t.textContent = what(x); }
+  if (x) { im.removeAttribute('style'); p.style.clipPath = ''; im.src = sized(x.img, 500); if (p.matches('.fit,.fill')) { p.classList.remove('fit', 'fill'); p.classList.add(frame(x)); im.style.cssText = spot(x); } else if (!p.matches('.sq,.cell')) p.style.aspectRatio = ratio(x).toFixed(3); const t = p.closest('.card')?.querySelector('.what'); if (t) t.textContent = what(x); }
   else { im.remove(); p.classList.add('bare'); p.insertAdjacentHTML('afterbegin', `<b>${esc(s.act)}</b>`); }
 }, true);
-// The feed: one card a night. The picture is never cropped and the rest is behind a tap.
+// The feed: one card a night, every picture in the same 4 by 5 frame. Things made to be read (posters, tickets, programs, your own pictures) are shown whole on the card's color. Photos fill the frame.
+const frame = x => x.mine || x.whole || !/photo|video/.test(x.t) ? 'fit' : 'fill';
+const spot = x => x.at ? `object-position:${x.at}` : '';
 const short = id => day(id).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const shape = x => Math.max(ratio(x), .66).toFixed(3);
-const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}" style="${inks(s)}"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span class="venue">${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span>${holds(s)}</span></a>`;
+const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}" style="${inks(s)}"><span class="pic ${frame(s.pics[0])}" data-s="${s.id}" data-n="0"><img src="${esc(sized(s.pics[0].img, 900))}" style="${spot(s.pics[0])}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span class="venue">${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span>${holds(s)}</span></a>`;
 
 // Next anniversary
 function nextUp() {
@@ -151,7 +152,7 @@ const row = (url, a, b) => `<li><a href="${esc(url)}" target="_blank" rel="noope
 function show(id) {
   const s = byId[id]; if (!s) { location.replace('#shows'); return; }
   const i = S.indexOf(s), rest = s.items || [], night = s.pics.slice(1).filter(x => x.rel === 'n'), around = s.pics.slice(1).filter(x => x.rel !== 'n');
-  const shot = x => { const n = s.pics.indexOf(x), h = Math.min(300, 320 / ratio(x)); return `<button class="shot" data-n="${n}"><img src="${esc(sized(x.img, 500))}" alt="" referrerpolicy="no-referrer" loading="lazy" style="height:${Math.round(h)}px;aspect-ratio:${ratio(x).toFixed(3)}"><span><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}</span></button>`; };
+  const shot = x => { const n = s.pics.indexOf(x); return `<button class="shot" data-n="${n}"><img src="${esc(sized(x.img, 500))}" alt="" referrerpolicy="no-referrer" loading="lazy" class="${frame(x)}" style="${spot(x)}"><span><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}</span></button>`; };
   const album = e => { const t = `<span class="lp">${e.img ? `<img src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : ''}<i>${esc(e.name)}</i></span><b>${esc(e.name)}</b><small>${esc(e.year)}${e.key ? ', in Plex' : ''}</small>`; return e.key && PLEX.server ? `<a href="${esc(plexUrl(e.key))}" target="_blank" rel="noopener noreferrer">${t}</a>` : `<div>${t}</div>`; };
   const live = s.have?.find(e => e.key && PLEX.server);
   view.innerHTML = `<article class="show" style="${inks(s)}">
@@ -348,7 +349,7 @@ function hunt(id) {
   const has = x => s.pics.some(p => p.img === x.img);
   const draw = () => {
     if (!d.isConnected) return;
-    const g = ([h, l, note], k) => `<section>${h ? `<h2>${esc(h)}</h2>` : ''}${note ? `<p>${esc(note)}</p>` : ''}<div class="grid">${l.map((x, i) => `<figure data-k="${k}" data-i="${i}"><button class="see" aria-label="See it larger"><img src="${esc(x.small || x.img)}" alt="${esc(x.name || x.title)}" referrerpolicy="no-referrer" loading="lazy"></button><figcaption>${esc(x.title)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.by)}</a>` : ''}</figcaption><button class="keep" aria-pressed="${has(x)}">${has(x) ? 'Saved' : 'Save'}</button></figure>`).join('')}</div></section>`;
+    const g = ([h, l, note], k) => `<section>${h ? `<h2>${esc(h)}</h2>` : ''}${note ? `<p>${esc(note)}</p>` : ''}<div class="grid">${l.map((x, i) => `<figure data-k="${k}" data-i="${i}"><button class="see" aria-label="See it larger"><img class="${frame({ t: x.kind })}" src="${esc(x.small || x.img)}" alt="${esc(x.name || x.title)}" referrerpolicy="no-referrer" loading="lazy"></button><figcaption>${esc(x.title)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.by)}</a>` : ''}</figcaption><button class="keep" aria-pressed="${has(x)}">${has(x) ? 'Saved' : 'Save'}</button></figure>`).join('')}</div></section>`;
     out.innerHTML = (f.web ? (f.web.wait ? '<p class="wait">Looking across the web for this night. It takes up to a minute, and you can save others while you wait.</p>' : g(['From the web', f.web.list, f.web.note], 'w')) : '') + (f.web && !f.web.wait && !f.web.bad ? '' : f.web?.wait ? '' : `<button class="btn" id="wide">${f.words ? 'Search the whole web for this' : 'Search the web for this night'}</button>`) + f.groups.map(g).join('') + (f.busy ? '<p class="wait">Looking in Flickr and Wikimedia Commons.</p>' : f.groups.some(x => x[1].length) ? '' : `<p class="wait">${f.failed ? 'The picture libraries did not answer. Close this and try again.' : 'Flickr and Wikimedia Commons have nothing free to use for that.'}</p>`);
   };
   const dress = (l, when, seen) => l.filter(x => x.img && !seen.has(x.url) && !(x.w < 300) && seen.add(x.url)).map(x => { const on = [x.date, x.all].some(t => t && t.includes(id)), y = (x.date || '').match(/\b(19|20)\d\d\b/)?.[0]; return { ...x, kind: 'photo', when: on ? 'n' : when, title: [txt(x.name, 90) + (y && !x.name.includes(y) ? ` (${y})` : ''), x.who && `by ${txt(x.who, 50)}`, x.lic].filter(Boolean).join(', ') }; });
