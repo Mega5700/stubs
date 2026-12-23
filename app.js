@@ -78,7 +78,34 @@ addEventListener('load', e => { const w = e.target.closest?.('.wall'); if (w) pa
 const SHORT = { t: 'Same tour', p: 'The venue', b: 'Another time', f: 'Another year', a: 'Album' };
 const spot = x => x.at ? `object-position:${x.at}` : '';
 const short = id => day(id).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}" style="${inks(s)}"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span class="venue">${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span>${holds(s)}</span></a>`;
+// What can play inside the app: YouTube and the Internet Archive. These three can't be shown on other pages, so they stay links.
+const SHUT = ['FWQhw9PcuCo', 'vVAeLnUSNFU', 'pavement1999-09-04ape'];
+function plays(s) {
+  const l = [], tape = x => /tape|audio/.test(x.t);
+  [...(s.items || []), ...s.pics].forEach(x => {
+    if (x.mine || x.t !== 'video' && !tape(x)) return;
+    const y = x.url?.match(/youtube\.com\/watch\?v=([\w-]{11})/)?.[1], i = !y && x.url?.match(/archive\.org\/details\/([\w.-]+)$/)?.[1], id = y || i;
+    if (id && !SHUT.includes(id) && !l.some(p => p.id === id)) l.push({ id, yt: !!y, hear: tape(x), title: x.title.replace(/,? (from the show|with the run's poster)$/, ''), by: x.by, top: x === s.pics[0], all: /full|whole|film|pro-shot/i.test(x.title) });
+  });
+  return l.sort((p, q) => q.top - p.top || p.hear - q.hear || q.all - p.all);
+}
+const frame = (p, auto) => `<iframe class="${p.yt ? 'yt' : 'ia'}" title="${esc(p.title)}" src="${p.yt ? `https://www.youtube-nocookie.com/embed/${p.id}?playsinline=1&rel=0${auto ? '&autoplay=1' : ''}` : `https://archive.org/embed/${p.id}?playlist=1&list_height=220${auto ? '&autoplay=1' : ''}`}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe>`;
+const deck = (l, auto) => `<div class="deck">${frame(l[0], auto)}${l.length > 1 ? `<div class="reel">${l.map((p, i) => `<button data-play="${i}" aria-pressed="${!i}">${esc(p.title)}</button>`).join('')}</div>` : ''}</div>`;
+// One thing plays at a time. A card's player opens under its picture and closes with the same button.
+addEventListener('click', e => {
+  const o = e.target.closest?.('.play'), r = e.target.closest?.('[data-play]');
+  if (o) {
+    const c = o.closest('.card'), was = c.querySelector('.deck'), shut = d => { const b = d.closest('.card')?.querySelector('.play'); d.remove(); if (b) { b.setAttribute('aria-expanded', false); b.lastChild.textContent = b.dataset.word; } };
+    document.querySelectorAll('.card .deck').forEach(shut); if (was) return;
+    c.querySelector('.face').insertAdjacentHTML('afterend', deck(plays(byId[o.dataset.s]), true)); o.setAttribute('aria-expanded', true); o.lastChild.textContent = 'Close';
+    c.querySelector('.deck').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  } else if (r) {
+    const d = r.closest('.deck'), id = d.closest('.card')?.id.slice(2) || location.hash.slice(6);
+    d.querySelectorAll('[data-play]').forEach(b => b.setAttribute('aria-pressed', b === r)); d.firstChild.remove(); d.insertAdjacentHTML('afterbegin', frame(plays(byId[id])[r.dataset.play], true));
+  }
+});
+const playBtn = s => { const p = plays(s)[0]; if (!p) return ''; const w = p.hear ? 'Listen' : 'Watch'; return `<button class="play" data-s="${s.id}" data-word="${w}" aria-expanded="false" aria-label="${w}: ${esc(p.title)}, ${esc(s.act)}"><i></i><span>${w}</span></button>`; };
+const card = s => `<article class="card" id="c-${s.id}" style="${inks(s)}"><div class="face"><a href="#show-${s.id}" tabindex="-1" aria-hidden="true"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span></a>${playBtn(s)}</div><a class="cap" href="#show-${s.id}"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span class="venue">${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span>${holds(s)}</a></article>`;
 
 // Next anniversary
 function nextUp() {
@@ -165,7 +192,7 @@ const row = (url, a, b) => `<li><a href="${esc(url)}" target="_blank" rel="noope
 
 function show(id) {
   const s = byId[id]; if (!s) { location.replace('#shows'); return; }
-  const i = S.indexOf(s), rest = s.items || [], all = s.pics.slice(1), more = [...all.filter(x => x.rel === 'n'), ...all.filter(x => x.rel !== 'n')];
+  const i = S.indexOf(s), on = plays(s), rest = (s.items || []).filter(x => !on.some(p => x.url?.includes(p.id))), all = s.pics.slice(1), more = [...all.filter(x => x.rel === 'n'), ...all.filter(x => x.rel !== 'n')];
   const shot = x => `<button class="shot" data-n="${s.pics.indexOf(x)}" style="${span(x)}"><img src="${esc(sized(x.img, 500))}" alt="${esc(x.title)}" referrerpolicy="no-referrer" loading="lazy" style="${spot(x)}"><span>${x.mine ? 'Yours' : SHORT[x.rel] || KIND[x.t]}</span></button>`;
   const album = e => { const t = `<span class="lp">${e.img ? `<img src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : ''}<i>${esc(e.name)}</i></span><b>${esc(e.name)}</b><small>${esc(e.year)}${e.key ? ', in Plex' : ''}</small>`; return e.key && PLEX.server ? `<a href="${esc(plexUrl(e.key))}" target="_blank" rel="noopener noreferrer">${t}</a>` : `<div>${t}</div>`; };
   const live = s.have?.find(e => e.key && PLEX.server);
@@ -176,8 +203,10 @@ function show(id) {
   <p class="meta">${long(id)}<br>${esc(s.venue)}, ${esc(s.city)}</p>
   ${s.with ? `<p class="with">With ${esc(s.with)}</p>` : ''}
   ${s.have ? (live ? `<a class="btn" href="${esc(plexUrl(live.key))}" target="_blank" rel="noopener noreferrer"><span class="tri"></span>Play this night in Plex</a>` : `<a class="btn" href="https://listen.plex.tv/open-app"><span class="tri"></span>Open Plexamp</a>`) + `<p class="small">You own this night. It is filed as ${s.have.map(e => esc(e.path)).join(' and as ')}.</p>` : ''}
+  ${on.length ? `<h2>${on.every(p => p.hear) ? 'Listen' : on.some(p => p.hear) ? 'Watch and listen' : 'Watch'}</h2>${deck(on)}` : ''}
   ${s.hook ? `<p class="hook">${esc(s.hook)}</p>` : ''}
   ${s.facts ? `<div class="facts">${s.facts.map(([t, u, n]) => `<p>${esc(t)}<br><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(n)}</a></p>`).join('')}</div>` : ''}
+  ${(s.tales || []).map(([h, t, n, u]) => `<div class="tale"><h2>${esc(h)}</h2><p>${esc(t)}</p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">Read it at ${esc(n)}</a></div>`).join('')}
   ${s.doubt ? `<h2>Worth checking</h2><p class="note">${esc(s.doubt)}</p>` : ''}
   <h2>Pictures</h2>
   ${more.length ? `<div class="wall">${more.map(shot).join('')}</div>` : ''}
@@ -200,7 +229,7 @@ function show(id) {
 // One picture, full screen. Tap it to zoom, drag to move around, arrows for the next one.
 function look(s, n) {
   const d = document.createElement('dialog'); d.className = 'look'; document.body.append(d);
-  const draw = () => { const x = s.pics[n]; d.innerHTML = `<div class="pan"><img src="${esc(sized(x.img, 1600))}" alt="${esc(x.title)}" referrerpolicy="no-referrer"></div><div class="bar"><p><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.t === 'video' ? 'Watch at' : /tape|audio/.test(x.t) ? 'Listen at' : 'See it at'} ${esc(x.by)}</a>` : ''}</p>${n || x.mine || x.kept ? `<div class="acts">${n ? '<button data-act="main">Make main picture</button>' : ''}${x.kept || x.mine ? '<button data-act="drop">Remove</button>' : ''}</div>` : ''}<div class="go">${s.pics.length > 1 ? '<button data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-go="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>' : ''}<button data-go="0" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`; };
+  const draw = () => { const x = s.pics[n]; const p = x.t === 'video' && plays(s).find(q => x.url?.includes(q.id)); d.innerHTML = `<div class="pan">${p ? frame(p) : `<img src="${esc(sized(x.img, 1600))}" alt="${esc(x.title)}" referrerpolicy="no-referrer">`}</div><div class="bar"><p><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.t === 'video' ? 'Watch at' : /tape|audio/.test(x.t) ? 'Listen at' : 'See it at'} ${esc(x.by)}</a>` : ''}</p>${n || x.mine || x.kept ? `<div class="acts">${n ? '<button data-act="main">Make main picture</button>' : ''}${x.kept || x.mine ? '<button data-act="drop">Remove</button>' : ''}</div>` : ''}<div class="go">${s.pics.length > 1 ? '<button data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-go="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>' : ''}<button data-go="0" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`; };
   draw(); d.showModal();
   d.onclick = async e => { const b = e.target.closest('[data-go]'), a = e.target.closest('[data-act]');
     if (a) { a.disabled = true; try { { const x = s.pics[n], act = a.dataset.act; await (x.mine ? own(s.id, x.img, act) : act === 'main' ? lift(s.id, x.img) : drop(s.id, x.img)); } d.close(); show(s.id); square(view); scrollTo(0, 0); } catch (x) { a.textContent = `That didn't work. ${x.message}`; } return; } if (b) { if (b.dataset.go === '0') return d.close(); n = (n + +b.dataset.go + s.pics.length) % s.pics.length; return draw(); }
@@ -337,7 +366,7 @@ async function push(id) {
   keepIn('stubs-sync', link); keepIn('stubs-dirty', dirty); return true;
 }
 // A page being typed on, or with something open over it, is left alone until the next round.
-const inUse = id => location.hash === '#show-' + id && (!!document.querySelector('dialog[open]') || /TEXTAREA|INPUT/.test(document.activeElement?.tagName) || !!$('.chat textarea')?.value || busy === id);
+const inUse = id => location.hash === '#show-' + id && (!!document.querySelector('dialog[open]') || /TEXTAREA|INPUT|IFRAME/.test(document.activeElement?.tagName) || !!$('.chat textarea')?.value || busy === id);
 function sync() {
   if (!link.code || !DRIVE) return Promise.resolve(); if (syncing) { more = true; return syncing; }
   return syncing = (async () => {
@@ -360,7 +389,7 @@ function sync() {
       } while (more && ++tries < 4);
       if (wait) { clearTimeout(soon); soon = setTimeout(sync, 15000); }
       tellSync(`Up to date at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`);
-      if (got) { hear(); if (!location.hash.startsWith('#show-') && !document.querySelector('dialog[open]') && last) { const y = scrollY; go(); requestAnimationFrame(() => scrollTo(0, y)); } }
+      if (got) { hear(); if (!location.hash.startsWith('#show-') && !document.querySelector('dialog[open], .card .deck') && last) { const y = scrollY; go(); requestAnimationFrame(() => scrollTo(0, y)); } }
     } catch (x) { tellSync(`${x.message} What you add is safe on this phone and will be sent later.`); }
     finally { syncing = null; }
     return { got, sent };
