@@ -356,7 +356,9 @@ function hunt(id) {
     const tile = x => `<figure data-i="${list.indexOf(x)}"><button class="see" aria-label="See it larger"><img class="${frame({ t: x.kind })}" src="${esc(x.small || x.img)}" alt="${esc(x.title)}" referrerpolicy="no-referrer" loading="lazy"></button><figcaption>${esc(x.title)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.by)}</a>` : ''}</figcaption><button class="keep" aria-pressed="${has(x)}">${has(x) ? 'Saved' : 'Save'}</button></figure>`;
     out.innerHTML = Object.entries(SHELF).map(([k, name]) => {
       const l = list.filter(x => x.when === k), note = k !== 'n' ? '' : f.busy ? `<p class="wait">Searching the web for ${esc(s.act)} at ${esc(s.venue)} on ${esc(s.nice)}. This takes up to a minute.</p>` : f.bad ? `<p class="wait">The web search stopped. ${esc(f.bad)}</p>` : l.length ? '' : '<p class="wait">The web search found nothing from this night that can be saved.</p>';
-      return l.length || note ? `<section><h2>${name}</h2>${note}${l.length ? `<div class="grid">${l.map(tile).join('')}</div>` : ''}</section>` : '';
+      // DuckDuckGo has no way for an app to show its pictures, so it opens with the night filled in and a copied picture is pasted back here.
+      const duck = k !== 'n' ? '' : `<div class="duck"><a class="btn line" href="https://duckduckgo.com/?iax=images&ia=images&q=${encodeURIComponent(`${act} ${s.venue} ${s.city.split(',')[0]} ${s.nice.replace(',', '')}`)}" target="_blank" rel="noopener noreferrer">Look in DuckDuckGo</a><button class="btn line" id="paste">Paste picture</button><p role="status">${esc(f.said || 'In DuckDuckGo, tap a picture, hold it and choose Copy. Then come back and tap Paste picture.')}</p></div>`;
+      return l.length || note || duck ? `<section><h2>${name}</h2>${note}${l.length ? `<div class="grid">${l.map(tile).join('')}</div>` : ''}${duck}</section>` : '';
     }).join('') + (f.busy ? '' : '<button class="btn line" id="again">Search the web again</button>');
   };
   // Flickr and Wikimedia Commons, for the band and the venue
@@ -376,10 +378,25 @@ function hunt(id) {
     } catch (x) { f.bad = x.message; }
     f.busy = false; draw();
   }
+  // Safari only allows this straight from a tap, so the clipboard is read before anything else happens.
+  async function paste() {
+    const tell = t => { f.said = t; const p = $('.duck p', d); if (p) p.textContent = t; };
+    try {
+      if (!navigator.clipboard?.read) throw Error('This browser cannot paste pictures. Save it to Photos and add it on the show page.');
+      const got = await navigator.clipboard.read(), read = async type => { const i = got.find(x => x.types.includes(type)); return i && i.getType(type); };
+      const kind = got.flatMap(x => x.types).find(x => x.startsWith('image/')), blob = kind && await read(kind);
+      if (blob) { tell('Saving.'); const v = await load(id) || { note: '', pics: [] }, pic = await shrink(blob); if (v.pics.includes(pic)) return tell('That picture is already saved.'); v.pics.push(pic); await save(id, v); lead(id, v); changed = true; return tell('Saved. It is under "Your own" on the show page.'); }
+      const html = await (await read('text/html'))?.text(), link = web(html && new DOMParser().parseFromString(html, 'text/html').querySelector('img')?.src || (await (await read('text/plain'))?.text())?.trim());
+      if (!link) return tell('There is no picture to paste. Hold the picture and choose Copy first.');
+      tell('Saving.'); const im = await loads(link).catch(() => { throw Error('That was a link to a page, not a picture. Hold the picture itself and choose Copy.'); }), x = { kind: 'photo', when: 'n', title: 'Picture you added', by: new URL(link).hostname.replace(/^www\./, ''), url: link, img: link, w: im.naturalWidth, h: im.naturalHeight };
+      if (has(x)) return tell('That picture is already saved.'); await keep(id, x); changed = true; tell('Saved to this show.');
+    } catch (x) { tell(x.name === 'NotAllowedError' ? 'Nothing was pasted. Tap Paste picture again, then tap the small Paste bubble.' : x.message); }
+  }
   const pick = b => list[b.closest('figure').dataset.i];
   d.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.matches('.x')) return d.close();
+    if (b.id === 'paste') return paste();
     if (b.id === 'again') return wide();
     if (b.matches('.see')) return b.closest('figure').classList.toggle('big');
     if (b.matches('.keep')) { const x = pick(b), on = has(x); b.disabled = true; try { await (on ? drop(id, x.img) : keep(id, x)); changed = true; b.textContent = on ? 'Save' : 'Saved'; b.setAttribute('aria-pressed', !on); } catch (z) { b.textContent = z.message; } b.disabled = false; }

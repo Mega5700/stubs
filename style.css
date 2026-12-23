@@ -183,3 +183,4 @@ input[type=file]:focus-visible+.btn{outline:3px solid var(--fg);outline-offset:3
 .show>button.btn{width:calc(100% - 32px)}
 .bar{flex-wrap:wrap}.bar>p{flex:1 1 200px;min-width:0}.bar .acts{order:3;flex:1 0 100%;gap:10px}
 .bar .acts button{width:auto;height:46px;padding:0 16px;border-radius:4px;background:#fff;color:#111213;font-size:16px;font-weight:700}
+.duck{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:18px}.duck .btn{margin:0;padding:8px 10px}.duck p{grid-column:1/-1;font-size:14px;padding:0}
