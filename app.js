@@ -460,7 +460,7 @@ function chat(id) {
   draw();
 }
 
-// ---- Finding pictures without leaving the app. Two open libraries answer at once from the phone; the script looks through the rest of the web.
+// ---- Finding pictures without leaving the app, at no cost: two open libraries, and DuckDuckGo with paste. Pictures an earlier paid search found are still shown.
 async function edit(id, f) { const v = await load(id) || { note: '', pics: [] }; v.edits ||= []; f(v); v.edits = v.edits.filter(x => x.changes.length); await save(id, v); lead(id, v); hear(); }
 const keep = (id, x) => edit(id, v => { const c = { op: 'add_picture', kind: x.kind, when: x.when, title: x.title, by: x.by, url: x.url, img: x.img, w: x.w, h: x.h }; change(byId[id], c); v.edits.push({ at: Date.now(), changes: [c] }); });
 const drop = (id, img) => edit(id, v => { if (byId[id].pics.filter(p => !p.mine).length < 2) throw Error('Each page keeps at least one picture'); v.edits.forEach(e => e.changes = e.changes.filter(c => c.img !== img)); });
@@ -470,7 +470,6 @@ const ask = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(
 const flickr = async q => (await ask('https://api.openverse.org/v1/images/?page_size=20&q=' + encodeURIComponent(q))).results.filter(x => x.source !== 'wikimedia' && web(x.url)).map(x => ({ img: web(x.url), small: x.url.replace(/(staticflickr\.com\/.*_\w+)_b\.jpg$/, '$1_n.jpg'), url: web(x.foreign_landing_url), by: x.source === 'flickr' ? 'Flickr' : txt(x.source, 40), name: bare(x.title) || 'Untitled', who: x.creator, lic: `CC ${x.license.toUpperCase()}${x.license_version ? ' ' + x.license_version : ''}`, w: x.width, h: x.height, all: `${x.title} ${(x.tags || []).map(t => t.name).join(' ')}` }));
 const commons = async q => Object.values((await ask('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280&iiextmetadatafilter=DateTimeOriginal|Artist|LicenseShortName|ImageDescription&gsrsearch=' + encodeURIComponent(q + ' filetype:bitmap'))).query?.pages || {}).sort((a, b) => a.index - b.index).map(p => { const i = p.imageinfo[0], m = i.extmetadata || {}, g = i.thumburl?.split('?')[0] || i.url, name = p.title.replace(/^File:|\.\w+$/g, '').replace(/_/g, ' '); return { img: g, small: g.replace('/1280px-', '/500px-'), url: i.descriptionurl, by: 'Wikimedia Commons', name, who: bare(m.Artist?.value), lic: bare(m.LicenseShortName?.value), date: bare(m.DateTimeOriginal?.value), w: i.width, h: i.height, all: `${name} ${bare(m.ImageDescription?.value)}` }; });
 const plainly = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
-// What the web search found is remembered on the phone, so opening a night again doesn't use up another search.
 const finds = {};
 async function remember(id, l) { const v = await load(id) || { note: '', pics: [] }; v.found = l; await save(id, v); }
 // Results saved the older way, on this copy only, move to where sync can see them.
@@ -487,11 +486,10 @@ function hunt(id) {
     if (!d.isConnected) return;
     const seen = new Set(); list = [...(f.web || []), ...(f.libs || [])].filter(x => !f.gone?.has(x.img) && !seen.has(x.img) && seen.add(x.img));
     const tile = x => `<button class="shot" data-i="${list.indexOf(x)}" style="${span(x)}" aria-pressed="${has(x)}" aria-label="${esc(x.title)}"><img src="${esc(x.small || x.img)}" alt="" referrerpolicy="no-referrer" loading="lazy"></button>`, shelf = x => x.kind === 'shirt' && x.when !== 'n' ? 's' : x.when;
-    out.innerHTML = Object.entries(SHELF).map(([k, name]) => {
-      const l = list.filter(x => shelf(x) === k), note = k !== 'n' ? '' : f.busy ? `<p class="wait">Searching the web. This takes up to a minute.</p>` : f.bad ? `<p class="wait">The web search stopped. ${esc(f.bad)}</p>` : l.length ? '' : '<p class="wait">Nothing from this night so far.</p>';
-      return l.length || note ? `<section><h2>${name}</h2>${note}${l.length ? `<div class="wall">${l.map(tile).join('')}</div>` : ''}</section>` : '';
-    }).join('') + // DuckDuckGo has no way for an app to show its pictures, so it opens with the night filled in and a copied picture is pasted back here.
-      (f.busy ? '' : `<section class="duck"><h2>Not here?</h2><div class="two"><a class="btn line" href="https://duckduckgo.com/?iax=images&ia=images&q=${encodeURIComponent(`${act} ${s.venue} ${s.city.split(',')[0]} ${s.nice.replace(',', '')}`)}" target="_blank" rel="noopener noreferrer">DuckDuckGo</a><button class="btn line" id="paste">Paste picture</button></div><p role="status">${esc(f.said || 'Hold a picture there and choose Copy. Then paste it here.')}</p><button class="plain" id="again">Search the web again</button></section>`);
+    // DuckDuckGo has no way for an app to show its pictures, so it opens with the night filled in and a copied picture is pasted back here.
+    out.innerHTML = `<section class="duck"><div class="two"><a class="btn line" href="https://duckduckgo.com/?iax=images&ia=images&q=${encodeURIComponent(`${act} ${s.venue} ${s.city.split(',')[0]} ${s.nice.replace(',', '')}`)}" target="_blank" rel="noopener noreferrer">DuckDuckGo</a><button class="btn line" id="paste">Paste picture</button></div><p role="status">${esc(f.said || 'Hold a picture there and choose Copy. Then paste it here.')}</p></section>` + (Object.entries(SHELF).map(([k, name]) => {
+      const l = list.filter(x => shelf(x) === k); return l.length ? `<section><h2>${name}</h2><div class="wall">${l.map(tile).join('')}</div></section>` : '';
+    }).join('') || `<p class="wait">${f.libs ? 'Flickr and Wikimedia Commons have nothing for this one.' : 'Looking through Flickr and Wikimedia Commons.'}</p>`);
     pack(out);
   };
   // Flickr and Wikimedia Commons, for the band and the venue
@@ -501,15 +499,6 @@ function hunt(id) {
     const get = async l => (await Promise.allSettled(l)).flatMap(x => x.value || []), town = s.city.split(',')[0], year = +id.slice(0, 4), far = x => x.y ? Math.abs(x.y - year) : 15;
     const [band, place] = await Promise.all([get([flickr(`"${act}" (band | concert | live | music)`), commons(`"${act}" (concert OR band OR live OR music)`)]), get([flickr(`"${s.venue}" ${town}`), commons(`"${s.venue}" ${town}`)])]);
     f.libs = [...dress(names(place, s.venue, 'name'), 'p').slice(0, 6), ...dress(names(band, act), 'b').sort((a, b) => far(a) - far(b)).slice(0, 9)]; draw();
-  }
-  async function wide() {
-    f.busy = true; f.bad = ''; draw();
-    try {
-      const r = await call({ find: { act: s.act, with: s.with, venue: s.venue, city: s.city, date: id } });
-      const l = await Promise.all((r.pictures || []).slice(0, 30).map(async p => { try { const im = await loads(web(p.img)); return Math.max(im.naturalWidth, im.naturalHeight) < 240 ? 0 : { img: web(p.img), url: web(p.url), by: txt(p.by, 80), title: txt(p.title, 240), kind: KIND[p.kind] ? p.kind : 'photo', when: SHELF[p.when] ? p.when : 'b', w: im.naturalWidth, h: im.naturalHeight }; } catch { return 0; } }));
-      f.web = l.filter(Boolean); await remember(id, f.web);
-    } catch (x) { f.bad = x.message; }
-    f.busy = false; draw();
   }
   // Safari only allows this straight from a tap, so the clipboard is read before anything else happens.
   async function paste() {
@@ -529,7 +518,6 @@ function hunt(id) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.matches('.x')) return d.close();
     if (b.id === 'paste') return paste();
-    if (b.id === 'again') return wide();
     if (b.matches('.shot')) { const x = list[b.dataset.i], on = has(x); b.disabled = true; try { await (on ? drop(id, x.img) : keep(id, x)); changed = true; b.setAttribute('aria-pressed', !on); } catch (z) { b.setAttribute('aria-label', z.message); } b.disabled = false; }
   };
   out.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const x = list[e.target.closest('.shot').dataset.i]; if (x.small && x.small !== x.img && e.target.src !== x.img) e.target.src = x.img; else { (f.gone ||= new Set()).add(x.img); e.target.closest('.shot').remove(); } } }, true);
@@ -537,7 +525,7 @@ function hunt(id) {
   addEventListener('hashchange', () => d.open && d.close(), { once: true });
   d.showModal(); d.focus(); draw();
   if (!f.libs) libraries();
-  if (!f.web && !f.busy) load(id).catch(() => {}).then(v => { if (v?.found) { f.web = v.found; draw(); } else if (!f.busy) wide(); });
+  if (!f.web) load(id).catch(() => {}).then(v => { if (v?.found) { f.web = v.found; draw(); } });
 }
 
 const thumbs = l => `<div class="thumbs">${l.map(s => `<a href="#show-${s.id}" aria-label="${esc(s.act)}, ${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div>`;
