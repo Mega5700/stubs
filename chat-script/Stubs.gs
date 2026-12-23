@@ -4,9 +4,10 @@
  *
  * Script properties (Project Settings > Script properties):
  *   CLAUDE_KEY   your Claude API key. Enter it there yourself. Never in this file, the app or a chat.
- *   DAILY_LIMIT  optional. Requests allowed per day. 25 if left out.
+ *   DAILY_LIMIT  optional. Requests allowed per day. 75 if left out.
  *
- * There is no passcode, so anyone who finds the address can use it. The daily limit is what caps the cost.
+ * Only copies of the app connected through Stubs Sync can use it. They send their private code by themselves.
+ * What Claude costs is added up each month under SPENT.
  */
 const MODEL = 'claude-opus-5-6';
 
@@ -23,7 +24,8 @@ function doPost(e) {
     const q = JSON.parse(e.postData.contents); id = /^[\w-]{16,64}$/.test(q.id) ? q.id : '';
     // The phone can lose a slow connection, so each answer is kept for ten minutes and can be asked for again.
     if (q.get) return reply(JSON.parse(cache.get(id) || '{"waiting":true}'));
-    out = handle(q);
+    allow(q.code);
+    out = q.spent ? { spent: spent() } : handle(q);
   } catch (x) { console.error(x); out = { error: x.plain || 'Something went wrong in the script. Try again.' }; }
   if (id) cache.put(id, JSON.stringify(out), 600);
   return reply(out);
@@ -47,12 +49,38 @@ function handle(q) {
   return ask(key, [...past, { role: 'user', content: `<page>${show}</page>\n\n${say}` }]);
 }
 
+const SYNC = 'https://script.google.com/macros/s/AKfycbxGdr8QCgHrd_4g3l2kyj30mqnQ38hoe0Q_4DdSMdyA2aZtqkumc1AKvO7AUpDEgSk/exec';
+
+/** Lets in only a copy of the app that Stubs Sync knows. Its answer is remembered as a fingerprint, so it is asked once. */
+function allow(code) {
+  const no = plain('This copy of the app is not connected yet. Open Tallies in the copy that has your photos, tap Copy the code, then tap Connect under Tallies here.');
+  if (!/^[\w-]{43}$/.test(code || '')) throw no;
+  const props = PropertiesService.getScriptProperties(), mark = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, code));
+  if (props.getProperty('CODE') === mark) return;
+  let r; try { r = JSON.parse(UrlFetchApp.fetch(SYNC, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ op: 'list', code }), muteHttpExceptions: true }).getContentText()); } catch (x) { throw plain('Could not check this copy of the app. Try again.'); }
+  if (!r.shows) throw no;
+  props.setProperty('CODE', mark);
+}
+
+/** Adds up what Claude charges, from the usage figures in its answers. Dollars per million tokens for the model above, and per web search. */
+const PRICE = { input_tokens: 4, output_tokens: 20, cache_creation_input_tokens: 5, cache_read_input_tokens: 0.2, search: 0.01 };
+function tally(answers) {
+  const cost = answers.reduce((sum, m) => { const u = m.usage || {}; return sum + ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].reduce((a, k) => a + (u[k] || 0) * PRICE[k] / 1e6, 0) + ((u.server_tool_use || {}).web_search_requests || 0) * PRICE.search; }, 0);
+  console.log(`$${cost.toFixed(3)}`, JSON.stringify(answers.map(m => m.usage)));
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try { const s = spent(); PropertiesService.getScriptProperties().setProperty('SPENT', `${s.month} ${(s.dollars + cost).toFixed(4)}`); } finally { lock.releaseLock(); }
+}
+function spent() {
+  const month = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM'), [was, n] = (PropertiesService.getScriptProperties().getProperty('SPENT') || '').split(' ');
+  return { month, dollars: was === month ? Number(n) : 0 };
+}
+
 /** One count per request, reset at midnight. This is what limits the cost if someone else finds the address. */
 function spend(props) {
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), [day, n] = (props.getProperty('USED') || '').split(' '), used = day === today ? Number(n) : 0;
-    if (used >= Number(props.getProperty('DAILY_LIMIT') || 25)) throw plain('That is the limit for today. It resets at midnight.');
+    if (used >= Number(props.getProperty('DAILY_LIMIT') || 75)) throw plain('That is the limit for today. It resets at midnight.');
     props.setProperty('USED', `${today} ${used + 1}`);
   } finally { lock.releaseLock(); }
 }
@@ -132,6 +160,7 @@ function talk(key, system, messages, tools) {
       console.error(code, r.getContentText());
       refuse(code, m);
     }
+    tally([m]);
     if (m.stop_reason === 'pause_turn') { body.messages = [...body.messages, { role: 'assistant', content: m.content }]; if (m.container) body.container = m.container.id; continue; }
     if (m.stop_reason === 'max_tokens') throw plain('That was too much for one go. Ask for less at a time.');
     return m;
@@ -167,6 +196,7 @@ const host = u => ((u.match(/^https?:\/\/([^/?#:]+)/i) || [])[1] || '').toLowerC
 /** Runs the searches at the same time and returns the page addresses each one found. */
 function both(key, jobs) {
   const rs = UrlFetchApp.fetchAll(jobs.map(j => ({ url: 'https://api.anthropic.com/v1/messages', ...post(key, { ...BASE, ...j }) })));
+  tally(rs.filter(r => r.getResponseCode() === 200).map(r => JSON.parse(r.getContentText() || '{}')));
   const got = rs.map(r => { const m = JSON.parse(r.getContentText() || '{}'); if (r.getResponseCode() !== 200) { console.error(r.getResponseCode(), r.getContentText()); return null; } return used(m, 'list_pages').flatMap(c => c.pages || []).map(p => String(p.url || '')); });
   if (got.every(x => !x)) refuse(rs[0].getResponseCode(), JSON.parse(rs[0].getContentText() || '{}'));
   return got.filter(Boolean);
