@@ -279,8 +279,12 @@ function brief(s) {
     links: (s.items || []).map(({ t, title, by, url }) => ({ kind: t, title, by, url })), pictures: s.pics.filter(x => !x.mine).map(({ t, rel, title, by, url, img }) => ({ kind: t, when: rel, title, by, url, img })), color: s.pal };
 }
 const loads = src => new Promise((ok, no) => { const im = new Image(), t = setTimeout(() => no(Error('slow')), 15000); im.referrerPolicy = 'no-referrer'; im.onload = () => { clearTimeout(t); im.naturalWidth > 40 ? ok(im) : no(Error('small')); }; im.onerror = () => { clearTimeout(t); no(Error('gone')); }; im.src = src; });
+// A long lookup can outlast the connection. The script keeps the answer, so the page asks for it again until it is ready.
 async function call(body) {
-  let r; try { r = await fetch(SCRIPT, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); r = JSON.parse(await r.text()); } catch { throw Error('No answer from your script. Check your connection and try again.'); }
+  const id = crypto.randomUUID(), t = Date.now(), post = async b => JSON.parse(await (await fetch(SCRIPT, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b) })).text());
+  let r = await post({ ...body, id }).catch(() => ({ waiting: true }));
+  while (r.waiting && Date.now() - t < 100000) { await new Promise(ok => setTimeout(ok, 2500)); r = await post({ id, get: true }).catch(() => ({ waiting: true })); }
+  if (r.waiting) throw Error('No answer came back. Check your connection and try again.');
   if (r.error) throw Error(r.error); return r;
 }
 function chat(id) {
