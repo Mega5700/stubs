@@ -340,50 +340,56 @@ const ask = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(
 const flickr = async q => (await ask('https://api.openverse.org/v1/images/?page_size=20&q=' + encodeURIComponent(q))).results.filter(x => x.source !== 'wikimedia' && web(x.url)).map(x => ({ img: web(x.url), small: x.url.replace(/(staticflickr\.com\/.*_\w+)_b\.jpg$/, '$1_n.jpg'), url: web(x.foreign_landing_url), by: x.source === 'flickr' ? 'Flickr' : txt(x.source, 40), name: bare(x.title) || 'Untitled', who: x.creator, lic: `CC ${x.license.toUpperCase()}${x.license_version ? ' ' + x.license_version : ''}`, w: x.width, h: x.height, all: `${x.title} ${(x.tags || []).map(t => t.name).join(' ')}` }));
 const commons = async q => Object.values((await ask('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280&iiextmetadatafilter=DateTimeOriginal|Artist|LicenseShortName|ImageDescription&gsrsearch=' + encodeURIComponent(q + ' filetype:bitmap'))).query?.pages || {}).sort((a, b) => a.index - b.index).map(p => { const i = p.imageinfo[0], m = i.extmetadata || {}, g = i.thumburl?.split('?')[0] || i.url, name = p.title.replace(/^File:|\.\w+$/g, '').replace(/_/g, ' '); return { img: g, small: g.replace('/1280px-', '/500px-'), url: i.descriptionurl, by: 'Wikimedia Commons', name, who: bare(m.Artist?.value), lic: bare(m.LicenseShortName?.value), date: bare(m.DateTimeOriginal?.value), w: i.width, h: i.height, all: `${name} ${bare(m.ImageDescription?.value)}` }; });
 const plainly = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
-const finds = {};
+// What the web search found is remembered on the phone, so opening a night again doesn't use up another search.
+const finds = {}, stash = { get: id => { try { return JSON.parse(localStorage['found-' + id]); } catch {} }, set: (id, l) => { try { localStorage['found-' + id] = JSON.stringify(l); } catch {} } };
+const SHELF = { n: 'From this night', t: 'From the same tour', p: 'The venue', f: 'Same festival, other years', b: 'The band at other times' };
 function hunt(id) {
-  const s = byId[id], f = finds[id] ||= { groups: [] }, d = document.createElement('dialog'), act = s.act.replace(/["“”]/g, '').split(/ & (?=Yeah)/)[0]; let changed = false;
-  d.className = 'hunt'; d.setAttribute('aria-label', 'Find more pictures');
-  d.innerHTML = `<form><input type="search" aria-label="Search for pictures" placeholder="Search in your own words" enterkeyhint="search"><button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form><div class="out" aria-live="polite"></div>`;
-  document.body.append(d); const out = $('.out', d), box = $('input', d); box.value = f.words || '';
+  const s = byId[id], f = finds[id] ||= { web: stash.get(id) || null, libs: null }, d = document.createElement('dialog'), act = s.act.replace(/["“”]/g, '').split(/ & (?=Yeah)/)[0]; let changed = false;
+  d.className = 'hunt'; d.setAttribute('aria-labelledby', 'night');
+  d.innerHTML = `<header><h2 id="night">${esc(s.act)}</h2><p>${esc(s.nice)}, ${esc(s.venue)}</p><button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div class="out" aria-live="polite"></div>`;
+  document.body.append(d); const out = $('.out', d);
   const has = x => s.pics.some(p => p.img === x.img);
+  let list = [];
   const draw = () => {
     if (!d.isConnected) return;
-    const g = ([h, l, note], k) => `<section>${h ? `<h2>${esc(h)}</h2>` : ''}${note ? `<p>${esc(note)}</p>` : ''}<div class="grid">${l.map((x, i) => `<figure data-k="${k}" data-i="${i}"><button class="see" aria-label="See it larger"><img class="${frame({ t: x.kind })}" src="${esc(x.small || x.img)}" alt="${esc(x.name || x.title)}" referrerpolicy="no-referrer" loading="lazy"></button><figcaption>${esc(x.title)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.by)}</a>` : ''}</figcaption><button class="keep" aria-pressed="${has(x)}">${has(x) ? 'Saved' : 'Save'}</button></figure>`).join('')}</div></section>`;
-    out.innerHTML = (f.web ? (f.web.wait ? '<p class="wait">Looking across the web for this night. It takes up to a minute, and you can save others while you wait.</p>' : g(['From the web', f.web.list, f.web.note], 'w')) : '') + (f.web && !f.web.wait && !f.web.bad ? '' : f.web?.wait ? '' : `<button class="btn" id="wide">${f.words ? 'Search the whole web for this' : 'Search the web for this night'}</button>`) + f.groups.map(g).join('') + (f.busy ? '<p class="wait">Looking in Flickr and Wikimedia Commons.</p>' : f.groups.some(x => x[1].length) ? '' : `<p class="wait">${f.failed ? 'The picture libraries did not answer. Close this and try again.' : 'Flickr and Wikimedia Commons have nothing free to use for that.'}</p>`);
+    const seen = new Set(); list = [...(f.web || []), ...(f.libs || [])].filter(x => !f.gone?.has(x.img) && !seen.has(x.img) && seen.add(x.img));
+    const tile = x => `<figure data-i="${list.indexOf(x)}"><button class="see" aria-label="See it larger"><img class="${frame({ t: x.kind })}" src="${esc(x.small || x.img)}" alt="${esc(x.title)}" referrerpolicy="no-referrer" loading="lazy"></button><figcaption>${esc(x.title)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.by)}</a>` : ''}</figcaption><button class="keep" aria-pressed="${has(x)}">${has(x) ? 'Saved' : 'Save'}</button></figure>`;
+    out.innerHTML = Object.entries(SHELF).map(([k, name]) => {
+      const l = list.filter(x => x.when === k), note = k !== 'n' ? '' : f.busy ? `<p class="wait">Searching the web for ${esc(s.act)} at ${esc(s.venue)} on ${esc(s.nice)}. This takes up to a minute.</p>` : f.bad ? `<p class="wait">The web search stopped. ${esc(f.bad)}</p>` : l.length ? '' : '<p class="wait">The web search found nothing from this night that can be saved.</p>';
+      return l.length || note ? `<section><h2>${name}</h2>${note}${l.length ? `<div class="grid">${l.map(tile).join('')}</div>` : ''}</section>` : '';
+    }).join('') + (f.busy ? '' : '<button class="btn line" id="again">Search the web again</button>');
   };
-  const dress = (l, when, seen) => l.filter(x => x.img && !seen.has(x.url) && !(x.w < 300) && seen.add(x.url)).map(x => { const on = [x.date, x.all].some(t => t && t.includes(id)), y = (x.date || '').match(/\b(19|20)\d\d\b/)?.[0]; return { ...x, kind: 'photo', when: on ? 'n' : when, title: [txt(x.name, 90) + (y && !x.name.includes(y) ? ` (${y})` : ''), x.who && `by ${txt(x.who, 50)}`, x.lic].filter(Boolean).join(', ') }; });
+  // Flickr and Wikimedia Commons, for the band and the venue
+  const dress = (l, when) => l.filter(x => x.img && !(x.w < 300)).map(x => { const on = [x.date, x.all].some(t => t && t.includes(id)), y = (x.date || '').match(/\b(19|20)\d\d\b/)?.[0]; return { img: x.img, small: x.small, url: x.url, by: x.by, w: x.w, h: x.h, y, kind: 'photo', when: on ? 'n' : when, title: [txt(x.name, 90) + (y && !x.name.includes(y) ? ` (${y})` : ''), x.who && `by ${txt(x.who, 50)}`, x.lic].filter(Boolean).join(', ') }; });
+  const names = (l, n, k = 'all') => { const say = t => ` ${plainly(t).replace(/theatre/g, 'theater')} `, a = say(n).replace(/^ the /, ' '), by = {}; return l.filter(x => say(x[k]).includes(a) && (by[x.who] = (by[x.who] || 0) + 1) < 4); };
   async function libraries() {
-    const turn = f.turn = {}, words = f.words, seen = new Set(); f.busy = true; f.failed = false; f.groups = []; draw();
-    const settle = async l => { const r = await Promise.allSettled(l); if (r.every(x => x.status === 'rejected')) f.failed = true; return r.flatMap(x => x.value || []); };
-    const names = (l, n, k = 'all') => { const say = t => ` ${plainly(t).replace(/theatre/g, 'theater')} `, a = say(n).replace(/^ the /, ' '), by = {}; return l.filter(x => say(x[k]).includes(a) && (by[x.who] = (by[x.who] || 0) + 1) < 5); };
-    const jobs = words ? [settle([flickr(words), commons(words)]).then(l => ['', dress(l, 'b', seen)])] : [
-      settle([flickr(`"${act}" (band | concert | live | music)`), commons(`"${act}" (concert OR band OR live OR music)`)]).then(l => [s.act, dress(names(l, act), 'b', seen)]),
-      settle([flickr(`"${s.venue}" ${s.city.split(',')[0]}`), commons(`"${s.venue}" ${s.city.split(',')[0]}`)]).then(l => [s.venue, dress(names(l, s.venue, 'name'), 'p', seen)])];
-    const got = await Promise.all(jobs); if (f.turn !== turn) return;
-    f.groups = got.filter(x => x[1].length); f.busy = false; draw();
+    const get = async l => (await Promise.allSettled(l)).flatMap(x => x.value || []), town = s.city.split(',')[0], year = +id.slice(0, 4), far = x => x.y ? Math.abs(x.y - year) : 15;
+    const [band, place] = await Promise.all([get([flickr(`"${act}" (band | concert | live | music)`), commons(`"${act}" (concert OR band OR live OR music)`)]), get([flickr(`"${s.venue}" ${town}`), commons(`"${s.venue}" ${town}`)])]);
+    f.libs = [...dress(names(place, s.venue, 'name'), 'p').slice(0, 8), ...dress(names(band, act), 'b').sort((a, b) => far(a) - far(b)).slice(0, 12)]; draw();
   }
   async function wide() {
-    const words = f.words || '', job = f.web = { wait: true, list: [] }; draw();
+    f.busy = true; f.bad = ''; draw();
     try {
-      const r = await call({ find: { act: s.act, with: s.with, venue: s.venue, city: s.city, date: s.id, words } }), l = (r.pictures || []).slice(0, 24), ok = await Promise.all(l.map(async p => { try { const im = await loads(web(p.img)); if (Math.max(im.naturalWidth, im.naturalHeight) < 240) return 0; return { img: web(p.img), url: web(p.url), by: txt(p.by, 80), title: txt(p.title, 240), kind: KIND[p.kind] ? p.kind : 'photo', when: /^[ntpbf]$/.test(p.when) ? p.when : 'b', w: im.naturalWidth, h: im.naturalHeight }; } catch { return 0; } }));
-      job.list = ok.filter(Boolean); job.note = job.list.length ? '' : 'Nothing turned up that shows this night and can be saved here.';
-    } catch (x) { job.bad = true; job.note = x.message; }
-    job.wait = false; draw();
+      const r = await call({ find: { act: s.act, with: s.with, venue: s.venue, city: s.city, date: id } });
+      const l = await Promise.all((r.pictures || []).slice(0, 30).map(async p => { try { const im = await loads(web(p.img)); return Math.max(im.naturalWidth, im.naturalHeight) < 240 ? 0 : { img: web(p.img), url: web(p.url), by: txt(p.by, 80), title: txt(p.title, 240), kind: KIND[p.kind] ? p.kind : 'photo', when: SHELF[p.when] ? p.when : 'b', w: im.naturalWidth, h: im.naturalHeight }; } catch { return 0; } }));
+      f.web = l.filter(Boolean); stash.set(id, f.web);
+    } catch (x) { f.bad = x.message; }
+    f.busy = false; draw();
   }
-  const pick = b => { const g = b.closest('figure'); return (g.dataset.k === 'w' ? f.web.list : f.groups[g.dataset.k][1])[g.dataset.i]; };
+  const pick = b => list[b.closest('figure').dataset.i];
   d.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.matches('.x')) return d.close();
-    if (b.id === 'wide') return wide();
+    if (b.id === 'again') return wide();
     if (b.matches('.see')) return b.closest('figure').classList.toggle('big');
     if (b.matches('.keep')) { const x = pick(b), on = has(x); b.disabled = true; try { await (on ? drop(id, x.img) : keep(id, x)); changed = true; b.textContent = on ? 'Save' : 'Saved'; b.setAttribute('aria-pressed', !on); } catch (z) { b.textContent = z.message; } b.disabled = false; }
   };
-  out.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const x = pick(e.target); if (x.small && x.small !== x.img && e.target.src !== x.img) e.target.src = x.img; else e.target.closest('figure').remove(); } }, true);
-  $('form', d).onsubmit = e => { e.preventDefault(); box.blur(); f.words = box.value.trim(); f.web = null; libraries(); };
+  out.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const x = pick(e.target); if (x.small && x.small !== x.img && e.target.src !== x.img) e.target.src = x.img; else { (f.gone ||= new Set()).add(x.img); e.target.closest('figure').remove(); } } }, true);
   d.onclose = () => { d.remove(); if (changed && location.hash === '#show-' + id) { const y = scrollY; show(id); square(view); scrollTo(0, y); } };
   addEventListener('hashchange', () => d.open && d.close(), { once: true });
-  d.showModal(); d.focus(); f.groups.length || f.busy && f.turn ? draw() : libraries();
+  d.showModal(); d.focus(); draw();
+  if (!f.libs) libraries();
+  if (!f.web && !f.busy) wide();
 }
 
 const thumbs = l => `<div class="thumbs">${l.map(s => `<a href="#show-${s.id}" aria-label="${esc(s.act)}, ${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div>`;
