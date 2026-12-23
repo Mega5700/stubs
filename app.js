@@ -39,6 +39,7 @@ const pic = (s, eager, extra = '') => { const x = s.pics[0]; return `<span class
 // Posters photographed on a floor or in a frame are squared up and cropped to the edge of the paper.
 // x.q holds the paper's four corners as fractions of the photo; this maps them onto the space the picture has.
 function square(root) {
+  pack(root);
   root.querySelectorAll('.pic').forEach(p => {
     const x = byId[p.dataset.s].pics[+p.dataset.n], im = p.querySelector('img'), W = p.clientWidth, H = p.clientHeight; if (!im || !W || !x?.q) return;
     const fill = p.matches('.sq,.cell'), k = (fill ? Math.max : Math.min)(W / x.r, H), w = k * x.r, l = (W - w) / 2, t = fill ? (H - k) * .3 : (H - k) / 2, ih = W * x.h / x.w;
@@ -62,8 +63,19 @@ addEventListener('error', e => {
 }, true);
 // The feed: one card a night. The picture is never cropped and the rest is behind a tap.
 const shape = x => Math.max(ratio(x), .66).toFixed(3);
-// Inside a show, the rows of pictures share one 4 by 5 frame. Things made to be read (posters, tickets, programs, your own pictures) are shown whole. Photos fill the frame.
-const frame = x => x.mine || x.whole || !/photo|video/.test(x.t) ? 'fit' : 'fill';
+// Inside a show, pictures sit in rows of one height at their own width, so edges line up and nothing is cut off or boxed in.
+const span = x => { const r = Math.min(2, Math.max(.62, x.w || x.r ? ratio(x) : .75)); return `--r:${r.toFixed(3)}`; };
+// Works out the rows: pictures are added until the row is full, then the row is sized to reach both edges.
+function pack(root) {
+  root.querySelectorAll('.wall').forEach(el => {
+    const W = el.clientWidth, gap = 6, goal = parseFloat(getComputedStyle(el).getPropertyValue('--h')); if (!W) return;
+    let row = [], sum = 0; const set = h => { row.forEach(([b, r]) => { b.style.width = `${Math.floor(r * h * 100) / 100}px`; b.firstChild.style.height = `${h}px`; }); row = []; sum = 0; };
+    el.querySelectorAll('.shot').forEach(b => { const im = b.firstChild, r = im.naturalWidth > 1 ? Math.min(2, Math.max(.62, im.naturalWidth / im.naturalHeight)) : +b.style.getPropertyValue('--r'); row.push([b, r]); sum += r; const h = (W - gap * (row.length - 1)) / sum; if (h <= goal * 1.12) set(h); });
+    if (row.length) set(Math.min(goal, (W - gap * (row.length - 1)) / sum));
+  });
+}
+addEventListener('load', e => { const w = e.target.closest?.('.wall'); if (w) pack(w.parentNode); }, true);
+const SHORT = { t: 'Same tour', p: 'The venue', b: 'Another time', f: 'Another year', a: 'Album' };
 const spot = x => x.at ? `object-position:${x.at}` : '';
 const short = id => day(id).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const card = s => `<a class="card" id="c-${s.id}" href="#show-${s.id}" style="${inks(s)}"><span class="pic" data-s="${s.id}" data-n="0" style="aspect-ratio:${shape(s.pics[0])}"><img src="${esc(sized(s.pics[0].img, 900))}" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async"></span><span class="cap"><strong>${esc(s.act)}</strong><time>${short(s.id)}</time><span class="venue">${esc(s.venue)}</span>${s.have ? '<span class="plex"><i></i>In Plex</span>' : ''}<span class="what">${what(s.pics[0])}</span>${holds(s)}</span></a>`;
@@ -146,15 +158,15 @@ line.onpointerdown = e => { held = true; line.setPointerCapture(e.pointerId); li
 line.onpointermove = e => { if (held) drag(e); };
 line.onpointerup = line.onpointercancel = () => { held = false; line.classList.remove('held'); };
 line.onkeydown = e => { const n = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 0, End: nights.length - 1 }[e.key]; if (n === undefined) return; e.preventDefault(); if (nights[n]) jump(n); };
-addEventListener('resize', () => { if ($('#feed')) { const i = at; timeline(nights); if (state.all) mark(i); } square(view); });
+addEventListener('resize', () => { pack(document); if ($('#feed')) { const i = at; timeline(nights); if (state.all) mark(i); } square(view); });
 
 const plexUrl = k => `https://app.plex.tv/desktop/#!/server/${PLEX.server}/details?key=${encodeURIComponent('/library/metadata/' + k)}`;
 const row = (url, a, b) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(a)}</b><small>${esc(b)}</small></span>${OUT}</a></li>`;
 
 function show(id) {
   const s = byId[id]; if (!s) { location.replace('#shows'); return; }
-  const i = S.indexOf(s), rest = s.items || [], night = s.pics.slice(1).filter(x => x.rel === 'n'), around = s.pics.slice(1).filter(x => x.rel !== 'n');
-  const shot = x => { const n = s.pics.indexOf(x); return `<button class="shot" data-n="${n}"><img src="${esc(sized(x.img, 500))}" alt="" referrerpolicy="no-referrer" loading="lazy" class="${frame(x)}" style="${spot(x)}"><span><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}</span></button>`; };
+  const i = S.indexOf(s), rest = s.items || [], all = s.pics.slice(1), more = [...all.filter(x => x.rel === 'n'), ...all.filter(x => x.rel !== 'n')];
+  const shot = x => `<button class="shot" data-n="${s.pics.indexOf(x)}" style="${span(x)}"><img src="${esc(sized(x.img, 500))}" alt="${esc(x.title)}" referrerpolicy="no-referrer" loading="lazy" style="${spot(x)}"><span>${x.mine ? 'Yours' : SHORT[x.rel] || KIND[x.t]}</span></button>`;
   const album = e => { const t = `<span class="lp">${e.img ? `<img src="${esc(e.img)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : ''}<i>${esc(e.name)}</i></span><b>${esc(e.name)}</b><small>${esc(e.year)}${e.key ? ', in Plex' : ''}</small>`; return e.key && PLEX.server ? `<a href="${esc(plexUrl(e.key))}" target="_blank" rel="noopener noreferrer">${t}</a>` : `<div>${t}</div>`; };
   const live = s.have?.find(e => e.key && PLEX.server);
   view.innerHTML = `<article class="show" style="${inks(s)}">
@@ -167,22 +179,19 @@ function show(id) {
   ${s.hook ? `<p class="hook">${esc(s.hook)}</p>` : ''}
   ${s.facts ? `<div class="facts">${s.facts.map(([t, u, n]) => `<p>${esc(t)}<br><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(n)}</a></p>`).join('')}</div>` : ''}
   ${s.doubt ? `<h2>Worth checking</h2><p class="note">${esc(s.doubt)}</p>` : ''}
-  ${night.length || rest.length || s.pics[0].rel !== 'n' ? '<h2>From the night</h2>' : ''}
-  ${night.length ? `<div class="strip">${night.map(shot).join('')}</div>` : s.pics[0].rel === 'n' ? '' : `<p class="gap">I found no picture from this exact night. If you kept the stub, add it below.</p>`}
-  ${rest.length ? `<ul class="rows" id="links">${rest.map(x => row(x.url, x.title, `${KIND[x.t]}, ${x.by}`)).join('')}</ul>` : ''}
-  ${around.length ? `<h2>Around it</h2><div class="strip">${around.map(shot).join('')}</div>` : ''}
-  <button class="btn line" id="more">Find more pictures</button>
-  <h2>Your own</h2>
-  <textarea aria-label="Your notes" placeholder="Who you went with, where you sat, what you remember"></textarea>
-  <input type="file" id="pic" accept="image/*" multiple><label class="btn line" for="pic">Add your stub, shirt or photos</label>
-  <div class="mine"></div>
+  <h2>Pictures</h2>
+  ${more.length ? `<div class="wall">${more.map(shot).join('')}</div>` : ''}
+  <div class="two"><input type="file" id="pic" accept="image/*" multiple><label class="btn line" for="pic">Add yours</label><button class="btn line" id="more">Find more</button></div>
+  ${rest.length ? `<h2>Links</h2><ul class="rows" id="links">${rest.map(x => row(x.url, x.title, `${KIND[x.t]}, ${x.by}`)).join('')}</ul>` : ''}
+  <h2>Notes</h2>
+  <textarea aria-label="Your notes" placeholder="Who you went with, where you sat, what you remember"></textarea><p class="small" id="oops" role="status"></p>
   ${s.sets ? `<h2>Setlist</h2><div class="set">${s.sets.map(([n, l]) => `<h3>${esc(n)}</h3><p>${l.map(([t, seg], k) => { const c = (heard[songKey(t)] || []).length; return esc(t) + (c > 1 ? `<sup>${c}</sup>` : '') + (k < l.length - 1 ? `&nbsp;<i>${seg ? '&rarr;' : '/'}</i> ` : ''); }).join('')}</p>`).join('')}</div>
   <p class="small">A small number is how many of your shows had that song. ${s.setsrc ? `Setlist from <a href="${esc(s.setsrc[1])}" target="_blank" rel="noopener noreferrer">${esc(s.setsrc[0])}</a>.` : ''}</p>` : `<h2>Setlist</h2><p>${s.noset ? `${esc(s.noset.split(' | ')[0])} <a href="${esc(s.noset.split(' | ')[2])}" target="_blank" rel="noopener noreferrer">${esc(s.noset.split(' | ')[1])}</a>` : 'I looked and found no setlist from this night.'}</p>`}
   ${s.own || s.near ? `<h2>On your shelf</h2>${s.near ? `<p style="padding-bottom:12px">${esc(s.near)}</p>` : ''}${s.own ? `<div class="lps">${s.own.map(album).join('')}</div>` : ''}` : ''}
   <div class="pair">${S[i - 1] ? `<a href="#show-${S[i - 1].id}">${pic(S[i - 1], 0, ' sq')}Before: ${esc(S[i - 1].nice)}</a>` : '<span></span>'}${S[i + 1] ? `<a href="#show-${S[i + 1].id}">${pic(S[i + 1], 0, ' sq')}After: ${esc(S[i + 1].nice)}</a>` : '<span></span>'}</div>
   ${chatBox()}</article>`;
   $('.top button').onclick = () => { if (cameFrom) location.hash = cameFrom; else location.hash = '#shows'; };
-  view.querySelectorAll('.strip img').forEach(im => { im.onerror = () => im.closest('.shot').remove(); });
+  view.querySelectorAll('.wall img').forEach(im => { im.onerror = () => im.closest('.shot').remove(); });
   view.querySelectorAll('.shot').forEach(b => b.onclick = () => look(s, +(b.querySelector('.pic')?.dataset.n ?? b.dataset.n)));
   $('#more').onclick = () => hunt(id);
   mine(id); chat(id);
@@ -191,18 +200,19 @@ function show(id) {
 // One picture, full screen. Tap it to zoom, drag to move around, arrows for the next one.
 function look(s, n) {
   const d = document.createElement('dialog'); d.className = 'look'; document.body.append(d);
-  const draw = () => { const x = s.pics[n]; d.innerHTML = `<div class="pan"><img src="${esc(sized(x.img, 1600))}" alt="${esc(x.title)}" referrerpolicy="no-referrer"></div><div class="bar"><p><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.t === 'video' ? 'Watch at' : /tape|audio/.test(x.t) ? 'Listen at' : 'See it at'} ${esc(x.by)}</a>` : ''}</p>${n && !x.mine || x.kept ? `<div class="acts">${n && !x.mine ? '<button data-act="main">Make main picture</button>' : ''}${x.kept ? '<button data-act="drop">Remove</button>' : ''}</div>` : ''}<div class="go">${s.pics.length > 1 ? '<button data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-go="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>' : ''}<button data-go="0" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`; };
+  const draw = () => { const x = s.pics[n]; d.innerHTML = `<div class="pan"><img src="${esc(sized(x.img, 1600))}" alt="${esc(x.title)}" referrerpolicy="no-referrer"></div><div class="bar"><p><b>${what(x) || KIND[x.t]}</b>${esc(x.title)}${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${x.t === 'video' ? 'Watch at' : /tape|audio/.test(x.t) ? 'Listen at' : 'See it at'} ${esc(x.by)}</a>` : ''}</p>${n || x.mine || x.kept ? `<div class="acts">${n ? '<button data-act="main">Make main picture</button>' : ''}${x.kept || x.mine ? '<button data-act="drop">Remove</button>' : ''}</div>` : ''}<div class="go">${s.pics.length > 1 ? '<button data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-go="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>' : ''}<button data-go="0" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`; };
   draw(); d.showModal();
   d.onclick = async e => { const b = e.target.closest('[data-go]'), a = e.target.closest('[data-act]');
-    if (a) { a.disabled = true; try { await (a.dataset.act === 'main' ? lift : drop)(s.id, s.pics[n].img); d.close(); show(s.id); square(view); scrollTo(0, 0); } catch (x) { a.textContent = `That didn't work. ${x.message}`; } return; } if (b) { if (b.dataset.go === '0') return d.close(); n = (n + +b.dataset.go + s.pics.length) % s.pics.length; return draw(); }
+    if (a) { a.disabled = true; try { { const x = s.pics[n], act = a.dataset.act; await (x.mine ? own(s.id, x.img, act) : act === 'main' ? lift(s.id, x.img) : drop(s.id, x.img)); } d.close(); show(s.id); square(view); scrollTo(0, 0); } catch (x) { a.textContent = `That didn't work. ${x.message}`; } return; } if (b) { if (b.dataset.go === '0') return d.close(); n = (n + +b.dataset.go + s.pics.length) % s.pics.length; return draw(); }
     if (e.target.tagName === 'IMG') { const p = e.target.parentNode, r = e.target.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height; if (p.classList.toggle('big')) { p.scrollLeft = p.scrollWidth * fx - p.clientWidth / 2; p.scrollTop = p.scrollHeight * fy - p.clientHeight / 2; } } };
   d.onclose = () => d.remove(); addEventListener('hashchange', () => d.open && d.close(), { once: true });
 }
 
-// Your own photos and notes stay on this phone
+// Your own photos and notes, kept on this phone and, once sync is on, in your Google Drive
 let dbp; const db = () => dbp ||= new Promise((ok, no) => { const r = indexedDB.open('stubs', 1); r.onupgradeneeded = () => r.result.createObjectStore('mine'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('mine', mode), r = fn(t.objectStore('mine')); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); }); };
-const load = id => tx('readonly', s => s.get(id)), save = (id, v) => tx('readwrite', s => s.put(v, id));
+const load = id => tx('readonly', s => s.get(id)), put = (id, v) => tx('readwrite', s => s.put(v, id));
+const save = async (id, v) => { await put(id, v); touched(id); };
 async function shrink(file) { const u = URL.createObjectURL(file); try { const im = new Image(); im.src = u; await im.decode(); const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .84); } finally { URL.revokeObjectURL(u); } }
 // One of your own pictures can stand in for the found one everywhere. Its number, size and color are kept with it.
 // Changes made in the chat are kept as a list and laid over the page as it was built, so any of them can be undone.
@@ -211,7 +221,9 @@ function lead(id, v) {
   const s = byId[id], m = v?.main, img = m && v.pics[m.i]; for (const k in s) delete s[k]; Object.assign(s, JSON.parse(built[id]));
   for (const e of (v?.edits || []).flatMap(x => x.changes)) try { change(s, e); } catch {}
   s.mineN = v?.pics?.length || 0;
-  if (img) { s.pics.unshift({ mine: true, rel: 'n', t: 'photo', title: 'Your own picture', by: '', url: '', img, w: m.w, h: m.h }); s.pal = m.pal; }
+  const own = (img, m) => ({ mine: true, rel: 'n', t: 'photo', title: 'Your own picture', by: '', url: '', img, w: m?.w, h: m?.h });
+  if (v?.pics?.length) s.pics.splice(1, 0, ...v.pics.filter(p => p !== img).map(p => own(p)));
+  if (img) { s.pics.unshift(own(img, m)); s.pal = m.pal; }
 }
 async function measure(src) {
   const im = new Image(); im.src = src; await im.decode();
@@ -230,26 +242,23 @@ async function leads() {
   hear();
 }
 async function mine(id) {
-  const box = $('.mine'), ta = $('textarea'), pic = $('#pic'), oops = e => { box.innerHTML = `<p style="grid-column:1/-1">That didn't save on this device. ${esc(e && e.message || '')}</p>`; };
-  let v = { note: '', pics: [] };
-  const draw = () => { box.innerHTML = v.pics.map((p, i) => `<figure><img src="${p}" alt="Your photo ${i + 1}"><button data-i="${i}" aria-label="Remove photo ${i + 1}">&times;</button><button class="lead" data-lead="${i}" aria-pressed="${v.main?.i === i}">${v.main?.i === i ? 'Main picture' : 'Make main picture'}</button></figure>`).join(''); };
-  try { v = await load(id) || v; } catch (e) { return oops(e); }
+  const ta = $('.show>textarea'), pic = $('#pic'), oops = e => { const p = $('#oops'); if (p) p.textContent = `That didn't save on this device. ${e && e.message || ''}`; };
+  let v; try { v = await load(id); } catch (e) { return oops(e); }
   if (!ta.isConnected) return;
-  ta.value = v.note; draw(); let t;
-  ta.oninput = () => { v.note = ta.value; clearTimeout(t); t = setTimeout(() => save(id, v).catch(oops), 300); };
-  ta.onblur = () => save(id, v).catch(oops);
-  pic.onchange = async () => { try { for (const f of [...pic.files]) v.pics.push(await shrink(f)); await save(id, v); lead(id, v); draw(); } catch (e) { oops(e); } pic.value = ''; };
-  box.onclick = async e => { 
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.lead) {
-      const i = +b.dataset.lead;
-      try { if (v.main?.i === i) delete v.main; else v.main = { i, ...await measure(v.pics[i]) }; await save(id, v); lead(id, v); show(id); square(view); scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) { oops(x); }
-      return;
-    }
-    if (b.dataset.sure) {
-      const i = +b.dataset.i, was = v.main?.i; v.pics.splice(i, 1); if (was === i) delete v.main; else if (was > i) v.main.i--;
-      await save(id, v).catch(oops); lead(id, v); if (was === i) { const y = scrollY; show(id); square(view); scrollTo(0, y); } else draw();
-    } else { b.dataset.sure = 1; b.textContent = 'Remove?'; b.style.cssText = 'width:auto;padding:0 12px;font-size:15px'; } };
+  if (v?.note) ta.value = v.note; let t, was = ta.value;
+  const note = async () => { clearTimeout(t); if (ta.value === was) return; was = ta.value; const v = await load(id) || { note: '', pics: [] }; v.note = was; await save(id, v).catch(oops); };
+  ta.oninput = () => { clearTimeout(t); t = setTimeout(note, 300); }; ta.onblur = note;
+  pic.onchange = async () => { const l = $('label[for=pic]'); l.textContent = 'Adding'; try { await add(id, [...pic.files]); const y = scrollY; show(id); square(view); scrollTo(0, y); } catch (e) { l.textContent = 'Add yours'; oops(e); } };
+}
+async function add(id, files) {
+  const v = await load(id) || { note: '', pics: [] }; for (const f of files) { const p = await shrink(f); if (!v.pics.includes(p)) v.pics.push(p); }
+  await save(id, v); lead(id, v); hear();
+}
+// Your own picture: make it the main one, or take it off the page
+async function own(id, img, act) {
+  const v = await load(id), i = v.pics.indexOf(img), m = v.main?.i; if (i < 0) return;
+  if (act === 'main') v.main = { i, ...await measure(img) }; else { v.pics.splice(i, 1); if (m === i) delete v.main; else if (m > i) v.main.i--; }
+  await save(id, v); lead(id, v); hear();
 }
 
 // ---- The chat on each page. It talks to a small script in the owner's Google account, which holds the Claude key and hands back a list of changes.
@@ -291,6 +300,95 @@ async function call(body) {
   if (r.waiting) throw Error('No answer came back. Check your connection and try again.');
   if (r.error) throw Error(r.error); return r;
 }
+
+// ---- Sync. iPhone gives Safari and the Home Screen app separate storage, so both keep a copy and meet in the owner's Google Drive.
+// The private code is made here and never leaves the owner's copies of the app. `base` is the version of each show last seen in Drive; `dirty` marks shows changed since.
+const DRIVE = '';
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } }, keepIn = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const link = read('stubs-sync', { code: '', base: {} }), dirty = read('stubs-dirty', {});
+let syncing = null, more = false, soon, told = '';
+const tellSync = t => { told = t; document.querySelectorAll('.sync [role=status]').forEach(p => p.textContent = t); };
+function touched(id) { if (!link.code) return; dirty[id] = Date.now() + Math.random(); keepIn('stubs-dirty', dirty); clearTimeout(soon); soon = setTimeout(sync, 1500); }
+async function drive(op, body = {}) {
+  for (let n = 1; ; n++) {
+    let r; try { r = JSON.parse(await (await fetch(DRIVE, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ op, code: link.code, ...body }) })).text()); } catch { if (n > 2) throw Error('No connection to your Drive right now.'); await new Promise(ok => setTimeout(ok, 1500 * n)); continue; }
+    if (r.error) throw Error(r.error); return r;
+  }
+}
+const print = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p)))].slice(0, 20).map(b => b.toString(16).padStart(2, '0')).join('');
+// Both copies changed the same show: keep everything from each.
+function join(a, b) {
+  const pics = [...new Set([...a.pics, ...b.pics])], x = (a.note || '').trim(), y = (b.note || '').trim(), m = a.main ? [a, a.main] : b.main ? [b, b.main] : 0, edits = new Map();
+  for (const e of [...(b.edits || []), ...(a.edits || [])]) { const had = edits.get(e.at); edits.set(e.at, had ? { ...had, changes: [...new Map([...had.changes, ...e.changes].map(c => [JSON.stringify(c), c])).values()] } : e); }
+  return { note: x.includes(y) ? a.note || '' : y.includes(x) ? b.note : `${y}\n${x}`, pics, edits: [...edits.values()].sort((p, q) => p.at - q.at), ...(m && { main: { ...m[1], i: pics.indexOf(m[0].pics[m[1].i]) } }) };
+}
+const same = (a, b) => { const f = v => JSON.stringify([v.note || '', v.pics, v.main?.i ?? -1, v.edits || []]); return f(a) === f(b); };
+async function pull(id) {
+  const r = await drive('show', { show: id }), old = await load(id), have = {}; for (const p of old?.pics || []) have[await print(p)] = p;
+  const pics = []; for (const h of r.record?.pics || []) pics.push(have[h] || (await drive('pic', { pic: h })).data);
+  return [r.rev, { note: '', edits: [], ...r.record, pics }];
+}
+async function push(id) {
+  const v = await load(id) || { note: '', pics: [] }, stamp = dirty[id], pics = []; for (const p of v.pics) pics.push(await print(p));
+  if (pics.length) for (const h of (await drive('has', { pics })).missing) await drive('addpic', { show: id, pic: h, data: v.pics[pics.indexOf(h)] });
+  const r = await drive('save', { show: id, rev: link.base[id] || 0, record: { ...v, pics } });
+  if (r.clash) return false; link.base[id] = r.rev; if (dirty[id] === stamp) delete dirty[id]; else more = true;
+  keepIn('stubs-sync', link); keepIn('stubs-dirty', dirty); return true;
+}
+// A page being typed on, or with something open over it, is left alone until the next round.
+const inUse = id => location.hash === '#show-' + id && (!!document.querySelector('dialog[open]') || /TEXTAREA|INPUT/.test(document.activeElement?.tagName) || !!$('.chat textarea')?.value || busy === id);
+function sync() {
+  if (!link.code || !DRIVE) return Promise.resolve(); if (syncing) { more = true; return syncing; }
+  return syncing = (async () => {
+    let got = 0, sent = 0, wait = 0, tries = 0;
+    try {
+      do {
+        more = false; const { shows } = await drive('list');
+        for (const id of new Set([...Object.keys(shows), ...Object.keys(dirty)])) {
+          if (!byId[id]) continue;
+          if ((shows[id] || 0) !== (link.base[id] || 0)) {
+            if (inUse(id)) { wait++; continue; }
+            tellSync(`Bringing in ${byId[id].act}, ${byId[id].nice}.`);
+            const [rev, there] = await pull(id); if (inUse(id)) { wait++; continue; }
+            const here = await load(id), next = dirty[id] && here ? join(here, there) : there;
+            await put(id, next); link.base[id] = rev; if (same(next, there)) delete dirty[id]; keepIn('stubs-sync', link); keepIn('stubs-dirty', dirty); lead(id, next); got++;
+            if (location.hash === '#show-' + id) { const y = scrollY; show(id); square(view); scrollTo(0, y); }
+          }
+          if (dirty[id]) { tellSync(`Saving ${byId[id].act}, ${byId[id].nice}.`); if (await push(id)) sent++; else more = true; }
+        }
+      } while (more && ++tries < 4);
+      if (wait) { clearTimeout(soon); soon = setTimeout(sync, 15000); }
+      tellSync(`Up to date at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`);
+      if (got) { hear(); if (!location.hash.startsWith('#show-') && !document.querySelector('dialog[open]') && last) { const y = scrollY; go(); requestAnimationFrame(() => scrollTo(0, y)); } }
+    } catch (x) { tellSync(`${x.message} What you add is safe on this phone and will be sent later.`); }
+    finally { syncing = null; }
+    return { got, sent };
+  })();
+}
+async function connect(code, op) {
+  const was = link.code; link.code = code; try { await drive(op); } catch (x) { link.code = was; throw x; }
+  link.base = {}; for (const k in dirty) delete dirty[k]; for (const id of await tx('readonly', s => s.getAllKeys())) { const v = await load(id); if (v.note || v.pics?.length || v.edits?.length) dirty[id] = Date.now(); }
+  keepIn('stubs-sync', link); keepIn('stubs-dirty', dirty); navigator.storage?.persist?.().catch(() => {}); return sync();
+}
+// The first copy that has photos turns sync on. The next copy opened within the hour joins by itself, and after that one the door is closed.
+const me = crypto.randomUUID();
+async function pair() {
+  if (link.code || !DRIVE || self !== top) return;
+  try {
+    const r = await drive('pair', { me }); if (r.code) { await connect(r.code, 'list'); return; }
+    if (!r.open || !(await tx('readonly', s => s.count()))) return;
+    await connect(btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''), 'start');
+  } catch {}
+}
+const copyCode = () => navigator.clipboard.writeText('stubs-' + link.code);
+const syncBox = () => link.code ? `<div class="sync"><p>Kept in the Stubs folder in your Google Drive. Safari and the Home Screen app stay in step.</p><p role="status">${esc(told)}</p><button class="btn line" id="copy">Copy the code for another phone or computer</button></div>`
+  : !DRIVE ? '<p>They are kept on this phone only. Save a copy now and then.</p>' : `<div class="sync"><p>They are on this phone only until sync connects. If you have a code from another copy, copy it and tap Connect.</p><button class="btn line" id="join">Connect</button><p role="status">${esc(told)}</p></div>`;
+addEventListener('click', async e => {
+  if (e.target.id === 'copy') { try { await copyCode(); tellSync('Copied. On the other one, open Tallies and tap Connect.'); } catch { tellSync('The code could not be copied.'); } }
+  if (e.target.id === 'join') try { const m = /stubs-([\w-]{43})(?![\w-])/.exec(await navigator.clipboard.readText()); if (!m) throw Error('There is no code to paste. Tap Copy the code on the other one first.'); tellSync('Connecting.'); await connect(m[1], 'list'); const t = told; $('.sync').outerHTML = syncBox(); tellSync(t); } catch (x) { tellSync(x.message); }
+});
+addEventListener('visibilitychange', () => { if (!document.hidden) link.code ? sync() : pair(); }); addEventListener('online', sync);
+
 function chat(id) {
   for (const k of ['stubs-link', 'stubs-pass']) localStorage.removeItem(k);
   const f = $('.chat'), log = $('.log', f), ta = $('textarea', f), go = $('.ask button', f), t = talks[id] ||= [];
@@ -343,25 +441,25 @@ const flickr = async q => (await ask('https://api.openverse.org/v1/images/?page_
 const commons = async q => Object.values((await ask('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280&iiextmetadatafilter=DateTimeOriginal|Artist|LicenseShortName|ImageDescription&gsrsearch=' + encodeURIComponent(q + ' filetype:bitmap'))).query?.pages || {}).sort((a, b) => a.index - b.index).map(p => { const i = p.imageinfo[0], m = i.extmetadata || {}, g = i.thumburl?.split('?')[0] || i.url, name = p.title.replace(/^File:|\.\w+$/g, '').replace(/_/g, ' '); return { img: g, small: g.replace('/1280px-', '/500px-'), url: i.descriptionurl, by: 'Wikimedia Commons', name, who: bare(m.Artist?.value), lic: bare(m.LicenseShortName?.value), date: bare(m.DateTimeOriginal?.value), w: i.width, h: i.height, all: `${name} ${bare(m.ImageDescription?.value)}` }; });
 const plainly = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 // What the web search found is remembered on the phone, so opening a night again doesn't use up another search.
-const finds = {}, stash = { get: id => { try { return JSON.parse(localStorage['found-' + id]); } catch {} }, set: (id, l) => { try { localStorage['found-' + id] = JSON.stringify(l); } catch {} } };
-const SHELF = { n: 'From this night', t: 'From the same tour', p: 'The venue', f: 'Same festival, other years', b: 'The band at other times' };
+const finds = {}, stash = { get: id => { try { return JSON.parse(localStorage['found2-' + id]); } catch {} }, set: (id, l) => { try { localStorage['found2-' + id] = JSON.stringify(l); } catch {} } };
+const SHELF = { n: 'From this night', t: 'From the same tour', s: 'Tour shirts', p: 'The venue', f: 'Same festival, other years', b: 'The band at other times' };
 function hunt(id) {
   const s = byId[id], f = finds[id] ||= { web: stash.get(id) || null, libs: null }, d = document.createElement('dialog'), act = s.act.replace(/["“”]/g, '').split(/ & (?=Yeah)/)[0]; let changed = false;
   d.className = 'hunt'; d.setAttribute('aria-labelledby', 'night');
-  d.innerHTML = `<header><h2 id="night">${esc(s.act)}</h2><p>${esc(s.nice)}, ${esc(s.venue)}</p><button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div class="out" aria-live="polite"></div>`;
+  d.innerHTML = `<header><h2 id="night">${esc(s.act)}</h2><p>${esc(s.nice)}, ${esc(s.venue)}.<br>Tap a picture to save it.</p><button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div class="out" aria-live="polite"></div>`;
   document.body.append(d); const out = $('.out', d);
   const has = x => s.pics.some(p => p.img === x.img);
   let list = [];
   const draw = () => {
     if (!d.isConnected) return;
     const seen = new Set(); list = [...(f.web || []), ...(f.libs || [])].filter(x => !f.gone?.has(x.img) && !seen.has(x.img) && seen.add(x.img));
-    const tile = x => `<figure data-i="${list.indexOf(x)}"><button class="see" aria-label="See it larger"><img class="${frame({ t: x.kind })}" src="${esc(x.small || x.img)}" alt="${esc(x.title)}" referrerpolicy="no-referrer" loading="lazy"></button><figcaption>${esc(x.title)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.by)}</a>` : ''}</figcaption><button class="keep" aria-pressed="${has(x)}">${has(x) ? 'Saved' : 'Save'}</button></figure>`;
+    const tile = x => `<button class="shot" data-i="${list.indexOf(x)}" style="${span(x)}" aria-pressed="${has(x)}" aria-label="${esc(x.title)}"><img src="${esc(x.small || x.img)}" alt="" referrerpolicy="no-referrer" loading="lazy"></button>`, shelf = x => x.kind === 'shirt' && x.when !== 'n' ? 's' : x.when;
     out.innerHTML = Object.entries(SHELF).map(([k, name]) => {
-      const l = list.filter(x => x.when === k), note = k !== 'n' ? '' : f.busy ? `<p class="wait">Searching the web for ${esc(s.act)} at ${esc(s.venue)} on ${esc(s.nice)}. This takes up to a minute.</p>` : f.bad ? `<p class="wait">The web search stopped. ${esc(f.bad)}</p>` : l.length ? '' : '<p class="wait">The web search found nothing from this night that can be saved.</p>';
-      // DuckDuckGo has no way for an app to show its pictures, so it opens with the night filled in and a copied picture is pasted back here.
-      const duck = k !== 'n' ? '' : `<div class="duck"><a class="btn line" href="https://duckduckgo.com/?iax=images&ia=images&q=${encodeURIComponent(`${act} ${s.venue} ${s.city.split(',')[0]} ${s.nice.replace(',', '')}`)}" target="_blank" rel="noopener noreferrer">Look in DuckDuckGo</a><button class="btn line" id="paste">Paste picture</button><p role="status">${esc(f.said || 'In DuckDuckGo, tap a picture, hold it and choose Copy. Then come back and tap Paste picture.')}</p></div>`;
-      return l.length || note || duck ? `<section><h2>${name}</h2>${note}${l.length ? `<div class="grid">${l.map(tile).join('')}</div>` : ''}${duck}</section>` : '';
-    }).join('') + (f.busy ? '' : '<button class="btn line" id="again">Search the web again</button>');
+      const l = list.filter(x => shelf(x) === k), note = k !== 'n' ? '' : f.busy ? `<p class="wait">Searching the web. This takes up to a minute.</p>` : f.bad ? `<p class="wait">The web search stopped. ${esc(f.bad)}</p>` : l.length ? '' : '<p class="wait">Nothing from this night so far.</p>';
+      return l.length || note ? `<section><h2>${name}</h2>${note}${l.length ? `<div class="wall">${l.map(tile).join('')}</div>` : ''}</section>` : '';
+    }).join('') + // DuckDuckGo has no way for an app to show its pictures, so it opens with the night filled in and a copied picture is pasted back here.
+      (f.busy ? '' : `<section class="duck"><h2>Not here?</h2><div class="two"><a class="btn line" href="https://duckduckgo.com/?iax=images&ia=images&q=${encodeURIComponent(`${act} ${s.venue} ${s.city.split(',')[0]} ${s.nice.replace(',', '')}`)}" target="_blank" rel="noopener noreferrer">DuckDuckGo</a><button class="btn line" id="paste">Paste picture</button></div><p role="status">${esc(f.said || 'Hold a picture there and choose Copy. Then paste it here.')}</p><button class="plain" id="again">Search the web again</button></section>`);
+    pack(out);
   };
   // Flickr and Wikimedia Commons, for the band and the venue
   const dress = (l, when) => l.filter(x => x.img && !(x.w < 300)).map(x => { const on = [x.date, x.all].some(t => t && t.includes(id)), y = (x.date || '').match(/\b(19|20)\d\d\b/)?.[0]; return { img: x.img, small: x.small, url: x.url, by: x.by, w: x.w, h: x.h, y, kind: 'photo', when: on ? 'n' : when, title: [txt(x.name, 90) + (y && !x.name.includes(y) ? ` (${y})` : ''), x.who && `by ${txt(x.who, 50)}`, x.lic].filter(Boolean).join(', ') }; });
@@ -369,7 +467,7 @@ function hunt(id) {
   async function libraries() {
     const get = async l => (await Promise.allSettled(l)).flatMap(x => x.value || []), town = s.city.split(',')[0], year = +id.slice(0, 4), far = x => x.y ? Math.abs(x.y - year) : 15;
     const [band, place] = await Promise.all([get([flickr(`"${act}" (band | concert | live | music)`), commons(`"${act}" (concert OR band OR live OR music)`)]), get([flickr(`"${s.venue}" ${town}`), commons(`"${s.venue}" ${town}`)])]);
-    f.libs = [...dress(names(place, s.venue, 'name'), 'p').slice(0, 8), ...dress(names(band, act), 'b').sort((a, b) => far(a) - far(b)).slice(0, 12)]; draw();
+    f.libs = [...dress(names(place, s.venue, 'name'), 'p').slice(0, 6), ...dress(names(band, act), 'b').sort((a, b) => far(a) - far(b)).slice(0, 9)]; draw();
   }
   async function wide() {
     f.busy = true; f.bad = ''; draw();
@@ -384,26 +482,24 @@ function hunt(id) {
   async function paste() {
     const tell = t => { f.said = t; const p = $('.duck p', d); if (p) p.textContent = t; };
     try {
-      if (!navigator.clipboard?.read) throw Error('This browser cannot paste pictures. Save it to Photos and add it on the show page.');
+      if (!navigator.clipboard?.read) throw Error('This browser cannot paste pictures. Save it to Photos, then tap Add yours on the show page.');
       const got = await navigator.clipboard.read(), read = async type => { const i = got.find(x => x.types.includes(type)); return i && i.getType(type); };
       const kind = got.flatMap(x => x.types).find(x => x.startsWith('image/')), blob = kind && await read(kind);
-      if (blob) { tell('Saving.'); const v = await load(id) || { note: '', pics: [] }, pic = await shrink(blob); if (v.pics.includes(pic)) return tell('That picture is already saved.'); v.pics.push(pic); await save(id, v); lead(id, v); changed = true; return tell('Saved. It is under "Your own" on the show page.'); }
+      if (blob) { tell('Saving.'); const v = await load(id) || { note: '', pics: [] }, pic = await shrink(blob); if (v.pics.includes(pic)) return tell('That picture is already saved.'); v.pics.push(pic); await save(id, v); lead(id, v); changed = true; return tell('Saved to this show.'); }
       const html = await (await read('text/html'))?.text(), link = web(html && new DOMParser().parseFromString(html, 'text/html').querySelector('img')?.src || (await (await read('text/plain'))?.text())?.trim());
       if (!link) return tell('There is no picture to paste. Hold the picture and choose Copy first.');
       tell('Saving.'); const im = await loads(link).catch(() => { throw Error('That was a link to a page, not a picture. Hold the picture itself and choose Copy.'); }), x = { kind: 'photo', when: 'n', title: 'Picture you added', by: new URL(link).hostname.replace(/^www\./, ''), url: link, img: link, w: im.naturalWidth, h: im.naturalHeight };
       if (has(x)) return tell('That picture is already saved.'); await keep(id, x); changed = true; tell('Saved to this show.');
     } catch (x) { tell(x.name === 'NotAllowedError' ? 'Nothing was pasted. Tap Paste picture again, then tap the small Paste bubble.' : x.message); }
   }
-  const pick = b => list[b.closest('figure').dataset.i];
   d.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.matches('.x')) return d.close();
     if (b.id === 'paste') return paste();
     if (b.id === 'again') return wide();
-    if (b.matches('.see')) return b.closest('figure').classList.toggle('big');
-    if (b.matches('.keep')) { const x = pick(b), on = has(x); b.disabled = true; try { await (on ? drop(id, x.img) : keep(id, x)); changed = true; b.textContent = on ? 'Save' : 'Saved'; b.setAttribute('aria-pressed', !on); } catch (z) { b.textContent = z.message; } b.disabled = false; }
+    if (b.matches('.shot')) { const x = list[b.dataset.i], on = has(x); b.disabled = true; try { await (on ? drop(id, x.img) : keep(id, x)); changed = true; b.setAttribute('aria-pressed', !on); } catch (z) { b.setAttribute('aria-label', z.message); } b.disabled = false; }
   };
-  out.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const x = pick(e.target); if (x.small && x.small !== x.img && e.target.src !== x.img) e.target.src = x.img; else { (f.gone ||= new Set()).add(x.img); e.target.closest('figure').remove(); } } }, true);
+  out.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const x = list[e.target.closest('.shot').dataset.i]; if (x.small && x.small !== x.img && e.target.src !== x.img) e.target.src = x.img; else { (f.gone ||= new Set()).add(x.img); e.target.closest('.shot').remove(); } } }, true);
   d.onclose = () => { d.remove(); if (changed && location.hash === '#show-' + id) { const y = scrollY; show(id); square(view); scrollTo(0, y); } };
   addEventListener('hashchange', () => d.open && d.close(), { once: true });
   d.showModal(); d.focus(); draw();
@@ -429,7 +525,7 @@ function tallies() {
   view.innerHTML = `<section class="sec"><h2>${peak.join(' and ')} ${peak.length > 1 ? 'were the big years' : 'was the big year'}</h2><p>${names[max] || max} shows${peak.length > 1 ? ' each' : ''}. One block is one night, in the color of its picture.</p><div class="chart" role="img" aria-label="Shows per year. ${n.map((x, i) => x.length ? yrs[i] + ': ' + x.length : '').filter(Boolean).join(', ')}">${n.map(x => `<div>${x.map(s => `<i style="background:${s.pal || 'var(--accent)'}"></i>`).join('')}</div>`).join('')}</div><div class="axis"><span>1987</span><span>1997</span><span>2007</span><span>2018</span></div></section>
   <section class="sec"><h2>Seen more than once</h2>${top.map(([a, l]) => `<div class="band"><b>${l.length}</b><div><p>${esc(a)}</p><div>${l.map(s => `<a href="#show-${s.id}" aria-label="${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div></div></div>`).join('')}</section>
   <section class="sec"><h2>Songs you've heard most</h2><p>From the ${S.filter(s => s.sets).length} shows with a setlist.</p><ol class="songs">${songs.map(([t, l]) => `<li><span>${esc(t)} <small>${esc(byId[l[0]].act)}</small></span><b>${l.length}</b></li>`).join('')}</ol></section>
-  <section class="sec"><h2>Your photos, notes and changes</h2><p>They are kept on this phone only. Save a copy now and then.</p><button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p></section>`;
+  <section class="sec"><h2>Your photos, notes and changes</h2>${syncBox()}<button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p></section>`;
   const say = t => $('#say').textContent = t;
   $('#out').onclick = async () => { if (self !== top) return say('Saving a copy works from the home-screen version, not this preview.'); try { const d = await db(), all = {}; await new Promise((ok, no) => { const r = d.transaction('mine').objectStore('mine').openCursor(); r.onsuccess = () => { const c = r.result; if (c) { all[c.key] = c.value; c.continue(); } else ok(); }; r.onerror = () => no(r.error); }); const f = new File([JSON.stringify(all)], 'stubs-copy.json', { type: 'application/json' }); if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } say(`Copied ${Object.keys(all).length} shows.`); } catch (e) { if (e.name !== 'AbortError') say(`That didn't work. ${e.message}`); } };
   $('#in').onchange = async e => { try { const all = JSON.parse(await e.target.files[0].text()); let k = 0; for (const [id, v] of Object.entries(all)) if (byId[id] && v && Array.isArray(v.pics)) { const cur = await load(id) || { note: '', pics: [] }; const note = !cur.note || cur.note === v.note ? String(v.note || '') : v.note ? cur.note + '\n' + v.note : cur.note; const next = { note, pics: [...new Set([...cur.pics, ...v.pics.filter(p => /^data:image\/jpeg;base64,/.test(p))])], ...(cur.main && { main: cur.main }), edits: cur.edits?.length ? cur.edits : Array.isArray(v.edits) ? v.edits : [] }, i = v.main ? next.pics.indexOf(v.pics[v.main.i]) : -1; if (!cur.main && i >= 0) next.main = { i, ...await measure(next.pics[i]) }; await save(id, next); lead(id, next); k++; } hear(); say(`Added notes and photos to ${k} shows.`); } catch (x) { say(`That file couldn't be read. ${x.message}`); } };
@@ -465,5 +561,5 @@ addEventListener('scroll', () => {
   if (last === '#shows') follow();
 }, { passive: true });
 // Wait briefly for your own main pictures, so the feed does not change under you
-Promise.race([leads().catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => { addEventListener('hashchange', go); go(); });
+Promise.race([leads().catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => { addEventListener('hashchange', go); go(); link.code ? sync() : pair(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:' && /github\.io$/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
