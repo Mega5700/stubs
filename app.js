@@ -295,7 +295,7 @@ const loads = src => new Promise((ok, no) => { const im = new Image(), t = setTi
 // A long lookup can outlast the connection. The script keeps the answer, so the page asks for it again until it is ready.
 async function call(body) {
   const id = crypto.randomUUID(), t = Date.now(), post = async b => JSON.parse(await (await fetch(SCRIPT, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b) })).text());
-  let r = await post({ ...body, id }).catch(() => ({ waiting: true }));
+  let r = await post({ ...body, code: link.code, id }).catch(() => ({ waiting: true }));
   while (r.waiting && Date.now() - t < 160000) { await new Promise(ok => setTimeout(ok, 2500)); r = await post({ id, get: true }).catch(() => ({ waiting: true })); }
   if (r.waiting) throw Error('No answer came back. Check your connection and try again.');
   if (r.error) throw Error(r.error); return r;
@@ -320,9 +320,10 @@ const print = async p => [...new Uint8Array(await crypto.subtle.digest('SHA-256'
 function join(a, b) {
   const pics = [...new Set([...a.pics, ...b.pics])], x = (a.note || '').trim(), y = (b.note || '').trim(), m = a.main ? [a, a.main] : b.main ? [b, b.main] : 0, edits = new Map();
   for (const e of [...(b.edits || []), ...(a.edits || [])]) { const had = edits.get(e.at); edits.set(e.at, had ? { ...had, changes: [...new Map([...had.changes, ...e.changes].map(c => [JSON.stringify(c), c])).values()] } : e); }
-  return { note: x.includes(y) ? a.note || '' : y.includes(x) ? b.note : `${y}\n${x}`, pics, edits: [...edits.values()].sort((p, q) => p.at - q.at), ...(m && { main: { ...m[1], i: pics.indexOf(m[0].pics[m[1].i]) } }) };
+  const found = a.found || b.found ? [...new Map([...(b.found || []), ...(a.found || [])].map(p => [p.img, p])).values()] : 0;
+  return { ...(found && { found }), note: x.includes(y) ? a.note || '' : y.includes(x) ? b.note : `${y}\n${x}`, pics, edits: [...edits.values()].sort((p, q) => p.at - q.at), ...(m && { main: { ...m[1], i: pics.indexOf(m[0].pics[m[1].i]) } }) };
 }
-const same = (a, b) => { const f = v => JSON.stringify([v.note || '', v.pics, v.main?.i ?? -1, v.edits || []]); return f(a) === f(b); };
+const same = (a, b) => { const f = v => JSON.stringify([v.note || '', v.pics, v.main?.i ?? -1, v.edits || [], v.found || 0]); return f(a) === f(b); };
 async function pull(id) {
   const r = await drive('show', { show: id }), old = await load(id), have = {}; for (const p of old?.pics || []) have[await print(p)] = p;
   const pics = []; for (const h of r.record?.pics || []) pics.push(have[h] || (await drive('pic', { pic: h })).data);
@@ -367,7 +368,7 @@ function sync() {
 }
 async function connect(code, op) {
   const was = link.code; link.code = code; try { await drive(op); } catch (x) { link.code = was; throw x; }
-  link.base = {}; for (const k in dirty) delete dirty[k]; for (const id of await tx('readonly', s => s.getAllKeys())) { const v = await load(id); if (full(v)) dirty[id] = Date.now(); }
+  link.base = {}; for (const k in dirty) delete dirty[k]; for (const id of await tx('readonly', s => s.getAllKeys())) { const v = await load(id); if (full(v) || v?.found) dirty[id] = Date.now(); }
   keepIn('stubs-sync', link); keepIn('stubs-dirty', dirty); navigator.storage?.persist?.().catch(() => {}); return sync();
 }
 // The first copy that has photos turns sync on. The next copy opened within the hour joins by itself, and after that one the door is closed.
@@ -441,10 +442,13 @@ const flickr = async q => (await ask('https://api.openverse.org/v1/images/?page_
 const commons = async q => Object.values((await ask('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1280&iiextmetadatafilter=DateTimeOriginal|Artist|LicenseShortName|ImageDescription&gsrsearch=' + encodeURIComponent(q + ' filetype:bitmap'))).query?.pages || {}).sort((a, b) => a.index - b.index).map(p => { const i = p.imageinfo[0], m = i.extmetadata || {}, g = i.thumburl?.split('?')[0] || i.url, name = p.title.replace(/^File:|\.\w+$/g, '').replace(/_/g, ' '); return { img: g, small: g.replace('/1280px-', '/500px-'), url: i.descriptionurl, by: 'Wikimedia Commons', name, who: bare(m.Artist?.value), lic: bare(m.LicenseShortName?.value), date: bare(m.DateTimeOriginal?.value), w: i.width, h: i.height, all: `${name} ${bare(m.ImageDescription?.value)}` }; });
 const plainly = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 // What the web search found is remembered on the phone, so opening a night again doesn't use up another search.
-const finds = {}, stash = { get: id => { try { return JSON.parse(localStorage['found2-' + id]); } catch {} }, set: (id, l) => { try { localStorage['found2-' + id] = JSON.stringify(l); } catch {} } };
+const finds = {};
+async function remember(id, l) { const v = await load(id) || { note: '', pics: [] }; v.found = l; await save(id, v); }
+// Results saved the older way, on this copy only, move to where sync can see them.
+async function gather() { for (const k of Object.keys(localStorage).filter(k => k.startsWith('found2-'))) { const id = k.slice(7), l = read(k, null); if (byId[id] && l && !(await load(id))?.found) await remember(id, l); localStorage.removeItem(k); } }
 const SHELF = { n: 'From this night', t: 'From the same tour', s: 'Tour shirts', p: 'The venue', f: 'Same festival, other years', b: 'The band at other times' };
 function hunt(id) {
-  const s = byId[id], f = finds[id] ||= { web: stash.get(id) || null, libs: null }, d = document.createElement('dialog'), act = s.act.replace(/["“”]/g, '').split(/ & (?=Yeah)/)[0]; let changed = false;
+  const s = byId[id], f = finds[id] ||= { web: null, libs: null }, d = document.createElement('dialog'), act = s.act.replace(/["“”]/g, '').split(/ & (?=Yeah)/)[0]; let changed = false;
   d.className = 'hunt'; d.setAttribute('aria-labelledby', 'night');
   d.innerHTML = `<header><h2 id="night">${esc(s.act)}</h2><p>${esc(s.nice)}, ${esc(s.venue)}.<br>Tap a picture to save it.</p><button type="button" class="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div class="out" aria-live="polite"></div>`;
   document.body.append(d); const out = $('.out', d);
@@ -474,7 +478,7 @@ function hunt(id) {
     try {
       const r = await call({ find: { act: s.act, with: s.with, venue: s.venue, city: s.city, date: id } });
       const l = await Promise.all((r.pictures || []).slice(0, 30).map(async p => { try { const im = await loads(web(p.img)); return Math.max(im.naturalWidth, im.naturalHeight) < 240 ? 0 : { img: web(p.img), url: web(p.url), by: txt(p.by, 80), title: txt(p.title, 240), kind: KIND[p.kind] ? p.kind : 'photo', when: SHELF[p.when] ? p.when : 'b', w: im.naturalWidth, h: im.naturalHeight }; } catch { return 0; } }));
-      f.web = l.filter(Boolean); stash.set(id, f.web);
+      f.web = l.filter(Boolean); await remember(id, f.web);
     } catch (x) { f.bad = x.message; }
     f.busy = false; draw();
   }
@@ -504,7 +508,7 @@ function hunt(id) {
   addEventListener('hashchange', () => d.open && d.close(), { once: true });
   d.showModal(); d.focus(); draw();
   if (!f.libs) libraries();
-  if (!f.web && !f.busy) wide();
+  if (!f.web && !f.busy) load(id).catch(() => {}).then(v => { if (v?.found) { f.web = v.found; draw(); } else if (!f.busy) wide(); });
 }
 
 const thumbs = l => `<div class="thumbs">${l.map(s => `<a href="#show-${s.id}" aria-label="${esc(s.act)}, ${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div>`;
@@ -525,10 +529,11 @@ function tallies() {
   view.innerHTML = `<section class="sec"><h2>${peak.join(' and ')} ${peak.length > 1 ? 'were the big years' : 'was the big year'}</h2><p>${names[max] || max} shows${peak.length > 1 ? ' each' : ''}. One block is one night, in the color of its picture.</p><div class="chart" role="img" aria-label="Shows per year. ${n.map((x, i) => x.length ? yrs[i] + ': ' + x.length : '').filter(Boolean).join(', ')}">${n.map(x => `<div>${x.map(s => `<i style="background:${s.pal || 'var(--accent)'}"></i>`).join('')}</div>`).join('')}</div><div class="axis"><span>1987</span><span>1997</span><span>2007</span><span>2018</span></div></section>
   <section class="sec"><h2>Seen more than once</h2>${top.map(([a, l]) => `<div class="band"><b>${l.length}</b><div><p>${esc(a)}</p><div>${l.map(s => `<a href="#show-${s.id}" aria-label="${s.nice}">${pic(s, 0, ' sq')}</a>`).join('')}</div></div></div>`).join('')}</section>
   <section class="sec"><h2>Songs you've heard most</h2><p>From the ${S.filter(s => s.sets).length} shows with a setlist.</p><ol class="songs">${songs.map(([t, l]) => `<li><span>${esc(t)} <small>${esc(byId[l[0]].act)}</small></span><b>${l.length}</b></li>`).join('')}</ol></section>
-  <section class="sec"><h2>Your photos, notes and changes</h2>${syncBox()}<button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p></section>`;
+  <section class="sec"><h2>Your photos, notes and changes</h2>${syncBox()}<button class="btn" id="out">Save a copy</button><input type="file" id="in" accept="application/json,.json"><label class="btn line" for="in">Bring a copy back</label><p id="say" role="status"></p><p id="cost"></p></section>`;
+  if (link.code) call({ spent: true }).then(r => { const p = $('#cost'); if (p) p.textContent = `Claude has cost about $${r.spent.dollars.toFixed(2)} this month in this app.`; }).catch(() => {});
   const say = t => $('#say').textContent = t;
   $('#out').onclick = async () => { if (self !== top) return say('Saving a copy works from the home-screen version, not this preview.'); try { const d = await db(), all = {}; await new Promise((ok, no) => { const r = d.transaction('mine').objectStore('mine').openCursor(); r.onsuccess = () => { const c = r.result; if (c) { all[c.key] = c.value; c.continue(); } else ok(); }; r.onerror = () => no(r.error); }); const f = new File([JSON.stringify(all)], 'stubs-copy.json', { type: 'application/json' }); if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } say(`Copied ${Object.keys(all).length} shows.`); } catch (e) { if (e.name !== 'AbortError') say(`That didn't work. ${e.message}`); } };
-  $('#in').onchange = async e => { try { const all = JSON.parse(await e.target.files[0].text()); let k = 0; for (const [id, v] of Object.entries(all)) if (byId[id] && v && Array.isArray(v.pics)) { const cur = await load(id) || { note: '', pics: [] }; const note = !cur.note || cur.note === v.note ? String(v.note || '') : v.note ? cur.note + '\n' + v.note : cur.note; const next = { note, pics: [...new Set([...cur.pics, ...v.pics.filter(p => /^data:image\/jpeg;base64,/.test(p))])], ...(cur.main && { main: cur.main }), edits: cur.edits?.length ? cur.edits : Array.isArray(v.edits) ? v.edits : [] }, i = v.main ? next.pics.indexOf(v.pics[v.main.i]) : -1; if (!cur.main && i >= 0) next.main = { i, ...await measure(next.pics[i]) }; await save(id, next); lead(id, next); k++; } hear(); say(`Added notes and photos to ${k} shows.`); } catch (x) { say(`That file couldn't be read. ${x.message}`); } };
+  $('#in').onchange = async e => { try { const all = JSON.parse(await e.target.files[0].text()); let k = 0; for (const [id, v] of Object.entries(all)) if (byId[id] && v && Array.isArray(v.pics)) { const cur = await load(id) || { note: '', pics: [] }; const note = !cur.note || cur.note === v.note ? String(v.note || '') : v.note ? cur.note + '\n' + v.note : cur.note; const next = { note, pics: [...new Set([...cur.pics, ...v.pics.filter(p => /^data:image\/jpeg;base64,/.test(p))])], ...(cur.main && { main: cur.main }), ...((cur.found || v.found) && { found: cur.found || v.found }), edits: cur.edits?.length ? cur.edits : Array.isArray(v.edits) ? v.edits : [] }, i = v.main ? next.pics.indexOf(v.pics[v.main.i]) : -1; if (!cur.main && i >= 0) next.main = { i, ...await measure(next.pics[i]) }; await save(id, next); lead(id, next); k++; } hear(); say(`Added notes and photos to ${k} shows.`); } catch (x) { say(`That file couldn't be read. ${x.message}`); } };
 }
 
 let cameFrom = '', last = '', opened = '', y0 = 0;
@@ -561,5 +566,5 @@ addEventListener('scroll', () => {
   if (last === '#shows') follow();
 }, { passive: true });
 // Wait briefly for your own main pictures, so the feed does not change under you
-Promise.race([leads().catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => { addEventListener('hashchange', go); go(); link.code ? sync() : pair(); });
+Promise.race([leads().catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => { addEventListener('hashchange', go); go(); gather().catch(() => {}).then(() => link.code ? sync() : pair()); });
 if ('serviceWorker' in navigator && location.protocol === 'https:' && /github\.io$/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
